@@ -346,6 +346,8 @@ function FinanceiroVisao({ periodStart, periodEnd, periodLabel, userId, showToas
   const [accountFilter, setAccountFilter] = useState('all')
   const [search, setSearch] = useState('')
   const [showAllAccounts, setShowAllAccounts] = useState(false)
+  const [payTarget, setPayTarget] = useState<Entry | null>(null)
+  const [payDate, setPayDate] = useState('')
   const [modal, setModal] = useState<Entry | 'new' | null>(null)
   const [config, setConfig] = useState<null | 'contas' | 'recorrentes'>(null)
 
@@ -444,11 +446,13 @@ function FinanceiroVisao({ periodStart, periodEnd, periodLabel, userId, showToas
     })
   }, [paid, periodEnd])
 
-  const markPaid = async (e: Entry) => {
+  const markPaid = async (e: Entry, date: string) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { showToast('Escolha a data.', false); return }
     const { error } = await supabase.from('financial_entries')
-      .update({ status: 'pago', entry_date: todayISO(), updated_at: new Date().toISOString() }).eq('id', e.id)
+      .update({ status: 'pago', entry_date: date, updated_at: new Date().toISOString() }).eq('id', e.id)
     if (error) { showToast('Não foi possível marcar como pago: ' + error.message, false); return }
-    showToast(e.type === 'entrada' ? 'Recebimento registrado hoje.' : 'Pagamento registrado hoje.'); load()
+    setPayTarget(null)
+    showToast(e.type === 'entrada' ? 'Recebimento registrado.' : 'Pagamento registrado.'); load()
   }
   const remove = async (e: Entry) => {
     if (!confirm(`Excluir o lançamento "${e.description}"?`)) return
@@ -727,7 +731,7 @@ function FinanceiroVisao({ periodStart, periodEnd, periodLabel, userId, showToas
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-1 justify-end">
                             {e.status === 'pendente' && e.source !== 'asaas' && (
-                              <button onClick={() => markPaid(e)} className="text-xs font-semibold text-cyan-700 bg-cyan-50 hover:bg-cyan-100 px-2.5 py-1.5 rounded-lg whitespace-nowrap">
+                              <button onClick={() => { setPayTarget(e); setPayDate(todayISO()) }} className="text-xs font-semibold text-cyan-700 bg-cyan-50 hover:bg-cyan-100 px-2.5 py-1.5 rounded-lg whitespace-nowrap">
                                 {e.type === 'entrada' ? 'Marcar recebido' : 'Marcar pago'}
                               </button>
                             )}
@@ -744,6 +748,21 @@ function FinanceiroVisao({ periodStart, periodEnd, periodLabel, userId, showToas
           )}
       </div>
 
+      {payTarget && (
+        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[200] p-4" onClick={() => setPayTarget(null)}>
+          <div className="bg-white rounded-2xl w-full max-w-sm p-5" onClick={ev => ev.stopPropagation()}>
+            <h3 className="font-bold text-gray-900">{payTarget.type === 'entrada' ? 'Marcar como recebido' : 'Marcar como pago'}</h3>
+            <p className="text-sm text-gray-500 mt-1">{payTarget.description} · {brl(payTarget.amount)}</p>
+            <label className="block text-xs font-semibold text-gray-600 mt-4 mb-1">{payTarget.type === 'entrada' ? 'Data em que recebeu' : 'Data em que pagou'}</label>
+            <input type="date" value={payDate} max={todayISO()} onChange={ev => setPayDate(ev.target.value)} className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm" />
+            <p className="text-xs text-gray-400 mt-2">Entra no caixa do mês dessa data.</p>
+            <div className="flex gap-2 mt-4">
+              <button onClick={() => setPayTarget(null)} className="flex-1 px-4 py-2.5 rounded-xl border border-gray-200 text-sm font-semibold text-gray-600">Cancelar</button>
+              <button onClick={() => markPaid(payTarget, payDate)} className="flex-1 px-4 py-2.5 rounded-xl text-white text-sm font-semibold" style={{ background: 'var(--aion-grad)' }}>Confirmar</button>
+            </div>
+          </div>
+        </div>
+      )}
       {modal !== null && (
         <EntryModal
           entry={modal === 'new' ? undefined : modal}
