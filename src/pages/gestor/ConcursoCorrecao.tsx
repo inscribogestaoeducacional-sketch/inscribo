@@ -32,8 +32,8 @@ export default function ConcursoCorrecao({ contest, subjects, questions, cands, 
   useEffect(() => { setAbsent(new Set(cands.filter(c => c.present === false).map(c => c.id))) }, [cands])
   const [confirmAbs, setConfirmAbs] = useState(false)
   const [view, setView] = useState<'cards' | 'presenca' | 'redacoes'>('cards')
-  const [essayTeachers, setEssayTeachers] = useState<string[]>([])
-  useEffect(() => { db.from('contest_essay_teachers').select('contest_teachers(full_name)').eq('contest_id', contest.id).then(({ data }: any) => setEssayTeachers((data ?? []).map((x: any) => x.contest_teachers?.full_name).filter(Boolean))) }, [contest.id])
+  const [essayTeachers, setEssayTeachers] = useState<{ user_id: string | null; full_name: string }[]>([])
+  useEffect(() => { db.from('contest_essay_teachers').select('contest_teachers(user_id, full_name)').eq('contest_id', contest.id).then(({ data }: any) => setEssayTeachers((data ?? []).map((x: any) => x.contest_teachers).filter((t: any) => t?.full_name))) }, [contest.id])
   const [versions, setVersions] = useState<ExamVersionRow[]>([])
   const [results, setResults] = useState<Result[]>([])
   const [busy, setBusy] = useState(false)
@@ -250,7 +250,20 @@ export default function ConcursoCorrecao({ contest, subjects, questions, cands, 
       )}
 
       {eCounts.total === 0 && <div style={{ ...card, fontSize: 14, color: BRAND.muted }}>Nenhuma série tem redação neste concurso.</div>}
-      {essayTeachers.length > 0 && <div style={{ fontSize: 13.5, color: BRAND.ink }}><b>Professores de redação:</b> {essayTeachers.join(', ')}.</div>}
+      {essayTeachers.length > 0 && (() => {
+        const doneEs = essays.filter(e => essayDone(e) && !absent.has(e.candidate_id))
+        const byTeacher = essayTeachers.map(t => ({ name: t.full_name, n: doneEs.filter(e => t.user_id && e.graded_by === t.user_id).length }))
+        const other = doneEs.length - byTeacher.reduce((a, b) => a + b.n, 0)
+        const toGrade = essays.filter(e => !essayDone(e) && !absent.has(e.candidate_id)).length
+        return (
+          <div style={{ ...card, display: 'grid', gap: 6 }}>
+            <div style={{ fontWeight: 800, color: BRAND.ink }}>Correção por professor</div>
+            {byTeacher.map(t => <div key={t.name} style={{ display: 'flex', gap: 8, fontSize: 14, alignItems: 'baseline' }}><b style={{ flex: 1, minWidth: 0, color: BRAND.ink }}>{t.name}</b><span style={{ fontWeight: 800, color: t.n ? '#047857' : BRAND.muted }}>{t.n} {t.n === 1 ? 'corrigida' : 'corrigidas'}</span></div>)}
+            {other > 0 && <div style={{ display: 'flex', gap: 8, fontSize: 14, alignItems: 'baseline' }}><span style={{ flex: 1, color: BRAND.muted }}>Corrigidas pela coordenação ou sem registro</span><span style={{ fontWeight: 800, color: BRAND.muted }}>{other}</span></div>}
+            <div style={{ fontSize: 12.5, color: BRAND.muted }}>{toGrade} {toGrade === 1 ? 'redação aguardando correção' : 'redações aguardando correção'}. Qualquer professor designado pega a próxima da fila.</div>
+          </div>
+        )
+      })()}
       {essayTeachers.length === 0 && eCounts.total > 0 && <div style={{ background: '#FEF3C7', color: '#92400E', borderRadius: 12, padding: '10px 14px', fontSize: 13.5 }}>Nenhum professor designado para corrigir redação. Vá em Questões → Professores e cotas → Redação.</div>}
       </>}
 
