@@ -152,10 +152,14 @@ export default function Concurso() {
           )}
           {tab !== 'trilha' && stageOf.id === 'insc' && <StatusBar contest={contest} flash={flash} onChanged={() => { loadAll(); loadContest() }} />}
           {stageOf.tabs.length > 1 && (
-            <div style={{ display: 'flex', gap: 6, background: '#fff', border: `1px solid ${BRAND.line}`, borderRadius: 14, padding: 4, overflowX: 'auto', alignSelf: 'flex-start', maxWidth: '100%' }}>
-              {stageOf.tabs.map(([k, l]) => (
-                <button key={k} onClick={() => setTab(k as Tab)} style={{ border: 0, borderRadius: 10, padding: '7px 12px', cursor: 'pointer', fontFamily: 'inherit', fontWeight: 700, fontSize: 13, whiteSpace: 'nowrap', flexShrink: 0, background: tab === k ? BRAND.primary : 'transparent', color: tab === k ? '#fff' : BRAND.muted }}>{l}</button>
-              ))}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {stageOf.tabs.map(([k, l]) => {
+                const on = tab === k
+                return (
+                  <button key={k} type="button" role="tab" aria-selected={on} onClick={() => setTab(k as Tab)}
+                    style={{ display: 'flex', alignItems: 'center', gap: 6, border: on ? 'none' : '1px solid #E3E8F0', background: on ? 'var(--aion-grad)' : '#fff', color: on ? '#fff' : '#5B6B86', fontWeight: 800, fontSize: 12.5, padding: '8px 14px', borderRadius: 999, fontFamily: 'inherit', cursor: 'pointer', boxShadow: on ? '0 8px 18px -10px rgba(0,122,110,.8)' : 'none' }}>{l}</button>
+                )
+              })}
             </div>
           )}
           {tab === 'trilha' && <ConcursoTrilha contest={contest} cands={cands} questions={questions} onGo={t => setTab(t as Tab)} />}
