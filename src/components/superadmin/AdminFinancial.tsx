@@ -11,6 +11,7 @@ import { COLLECTION_TEMPLATES, collectionTemplateAsGraphLike, type CollectionTem
 import SuperAdminLayout from './SuperAdminLayout'
 import FinanceiroGeral, { EDU_COMPANY_ID } from './FinanceiroGeral'
 import FinanceiroPills from './FinanceiroPills'
+import { InadimplenciaOutras, NotaFiscalOutras, loadOutrasCounts } from './FinanceiroOutras'
 import {
   ComposedChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
   PieChart, Pie, Cell,
@@ -75,7 +76,7 @@ function costEffectiveDate(c: any): Date | null {
   return null
 }
 
-type Tab = 'overview' | 'revenue' | 'costs' | 'commissions' | 'overdue' | 'invoices' | 'geral'
+type Tab = 'revenue' | 'overdue' | 'invoices' | 'geral'
 
 const STATUS_MAP: Record<string, { l: string; c: string; bg: string }> = {
   pending:   { l: 'Pendente',  c: '#6b7280', bg: '#f3f4f6' },
@@ -1287,6 +1288,9 @@ export default function AdminFinancial() {
   const [settings,     setSettings]     = useState<Record<string, string>>({})
   const [loading,      setLoading]      = useState(true)
   const [tab,          setTab]          = useState<Tab>('geral')
+  const [outras, setOutras] = useState({ overdue: 0, nfPending: 0, nfLate: 0 })
+  const refreshOutras = () => { loadOutrasCounts().then(setOutras).catch(() => {}) }
+  useEffect(() => { refreshOutras() }, [])
   const [toast,        setToast]        = useState<{ msg: string; ok: boolean } | null>(null)
   const [showNewCharge, setShowNewCharge] = useState(false)
   const [selectedPayment, setSelectedPayment] = useState<any | null>(null)
@@ -1640,12 +1644,9 @@ export default function AdminFinancial() {
         {/* Tabs */}
         <FinanceiroPills value={tab} onChange={id => setTab(id as Tab)} tabs={[
           { id: 'geral', label: 'Financeiro geral' },
-          { id: 'overview', label: 'Visão Geral (Edu)' },
-          { id: 'revenue', label: `Receitas (${revenueRows.length})` },
-          { id: 'costs', label: `Custos (${costRows.length})` },
-          { id: 'commissions', label: `Comissões (${commissionsInPeriod.length})` },
-          { id: 'overdue', label: `Inadimplência${overdueGroups.length > 0 ? ` (${overdueGroups.length})` : ''}`, alert: overdueGroups.length > 0 },
-          { id: 'invoices', label: `Nota Fiscal${nfPending.length > 0 ? ` (${nfPending.length})` : ''}`, alert: nfLateCount > 0 },
+          { id: 'revenue', label: `Cobranças das escolas (${revenueRows.length})` },
+          { id: 'overdue', label: `Inadimplência${overdueGroups.length + outras.overdue > 0 ? ` (${overdueGroups.length + outras.overdue})` : ''}`, alert: overdueGroups.length + outras.overdue > 0 },
+          { id: 'invoices', label: `Nota Fiscal${nfPending.length + outras.nfPending > 0 ? ` (${nfPending.length + outras.nfPending})` : ''}`, alert: nfLateCount + outras.nfLate > 0 },
         ]} />
 
         {/* ══════════════════════════ TAB: Financeiro geral ══════════════════════════ */}
@@ -1657,167 +1658,6 @@ export default function AdminFinancial() {
             userId={user?.id}
             showToast={showToast}
           />
-        )}
-
-        {/* ══════════════════════════ TAB: Visão Geral ══════════════════════════ */}
-        {tab === 'overview' && (
-          <div className="space-y-6">
-
-            {/* Texto dinâmico */}
-            <div className="rounded-2xl p-6" style={{ background: '#F0FDFB', border: '1px solid #D1FAE5' }}>
-              <p className="text-sm text-gray-700 leading-relaxed">
-                Em <strong>{periodLabel}</strong>, a Áion faturou <strong>{fmtBRL(receitaPeriodo)}</strong>,
-                {' '}teve custos de <strong>{fmtBRL(custosPeriodo)}</strong> (incluindo {fmtBRL(commissionsTotal)} em comissões),
-                {' '}resultando em margem de <strong>{margemPeriodo}%</strong>. O saldo em caixa acumulado é{' '}
-                <strong className={saldoCaixa >= 0 ? 'text-green-700' : 'text-red-700'}>{fmtBRL(saldoCaixa)}</strong>.
-              </p>
-            </div>
-
-            {/* KPIs */}
-            <div className="aion-snap grid grid-cols-2 lg:grid-cols-3 gap-4">
-              {[
-                { label: 'Receita do período', value: fmtBRL(receitaPeriodo), sub: `Projeção recorrente: ${fmtBRL(mrrProjected)}`, icon: DollarSign, grad: 'from-green-500 to-emerald-600' },
-                { label: 'Custos do período',   value: fmtBRL(custosPeriodo),  sub: 'fixos + variáveis + comissões',            icon: AlertTriangle, grad: 'from-red-500 to-rose-600' },
-                { label: 'Comissões do período', value: fmtBRL(commissionsTotal), sub: `${fmtBRL(commissionsPending)} pendente · ${fmtBRL(commissionsPaid)} paga`, icon: Users, grad: 'from-purple-500 to-fuchsia-600' },
-                { label: 'Saldo em caixa acumulado', value: fmtBRL(saldoCaixa), sub: 'histórico até o fim do período', icon: Wallet, grad: saldoCaixa >= 0 ? 'from-cyan-500 to-blue-600' : 'from-red-500 to-rose-600' },
-                { label: 'Margem',  value: `${margemPeriodo}%`, sub: `${fmtBRL(lucroPeriodo)} de lucro no período`, icon: CheckCircle2, grad: margemPeriodo >= 0 ? 'from-emerald-500 to-teal-600' : 'from-red-500 to-rose-600' },
-                { label: 'Inadimplência atual', value: fmtBRL(overdueTotal), sub: `${overdueList.length} cobranças em atraso (não filtrado por período)`, icon: AlertCircle, grad: overdueTotal > 0 ? 'from-amber-500 to-orange-500' : 'from-gray-400 to-gray-500' },
-                { label: 'Notas fiscais pendentes', value: String(nfPending.length), sub: nfLateCount > 0 ? `${nfLateCount} há mais de ${NF_ALERT_DAYS} dias sem gerar` : nfPending.length > 0 ? 'Dentro do prazo' : 'Nenhuma pendência', icon: FileText, grad: nfLateCount > 0 ? 'from-red-500 to-rose-600' : nfPending.length > 0 ? 'from-amber-500 to-orange-500' : 'from-gray-400 to-gray-500' },
-              ].map(k => {
-                const Icon = k.icon
-                return (
-                  <div key={k.label} className="bg-white rounded-2xl border border-gray-200 p-5 shadow-sm">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex-1 min-w-0">
-                        <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">{k.label}</p>
-                        {loading ? <div className="h-7 w-20 bg-gray-100 rounded animate-pulse" />
-                          : <p className="text-xl font-bold text-gray-900">{k.value}</p>}
-                        {k.sub && !loading && <p className="text-xs text-gray-400 mt-1">{k.sub}</p>}
-                      </div>
-                      <div className={`w-10 h-10 rounded-xl bg-gradient-to-br ${k.grad} flex items-center justify-center flex-shrink-0`}>
-                        <Icon className="w-5 h-5 text-white" />
-                      </div>
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-
-            {/* Tendência anual (12 meses corridos, independente do período selecionado) */}
-            <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-6">
-              <h2 className="font-bold text-gray-900 mb-1">Tendência — últimos 12 meses</h2>
-              <p className="text-xs text-gray-400 mb-5">Receita vs. custo vs. margem — não é afetada pelo período selecionado acima</p>
-              {loading ? <div className="h-64 bg-gray-50 rounded-xl animate-pulse" />
-                : <ResponsiveContainer width="100%" height={280}>
-                    <ComposedChart data={yearlyTrend}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-                      <XAxis dataKey="month" tick={{ fontSize: 12, fill: '#9ca3af' }} />
-                      <YAxis yAxisId="left" tick={{ fontSize: 11, fill: '#9ca3af' }} tickFormatter={v => `R$${(v / 1000).toFixed(0)}k`} />
-                      <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 11, fill: '#9ca3af' }} tickFormatter={v => `${v}%`} />
-                      <Tooltip formatter={(v, name) => name === 'Margem' ? [`${v}%`, name] : [fmtBRL(Number(v)), name]} />
-                      <Legend wrapperStyle={{ fontSize: 12 }} />
-                      <Line yAxisId="left" type="monotone" dataKey="receita" name="Receita" stroke="#16a34a" strokeWidth={3} dot={{ fill: '#16a34a', r: 3 }} />
-                      <Line yAxisId="left" type="monotone" dataKey="custo" name="Custo" stroke="#dc2626" strokeWidth={3} dot={{ fill: '#dc2626', r: 3 }} />
-                      <Line yAxisId="right" type="monotone" dataKey="margem" name="Margem" stroke="#0891b2" strokeWidth={2} strokeDasharray="4 3" dot={{ fill: '#0891b2', r: 3 }} />
-                    </ComposedChart>
-                  </ResponsiveContainer>
-              }
-            </div>
-
-            {/* Composição de custos do período */}
-            <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-6">
-              <h2 className="font-bold text-gray-900 mb-1">Composição de custos</h2>
-              <p className="text-xs text-gray-400 mb-5">{periodLabel}</p>
-              {loading ? <div className="h-64 bg-gray-50 rounded-xl animate-pulse" />
-                : costComposition.length === 0 ? (
-                  <div className="py-12 text-center text-gray-400 text-sm">Nenhum custo no período selecionado</div>
-                ) : (
-                  <div className="flex flex-col md:flex-row items-center gap-6">
-                    <ResponsiveContainer width="100%" height={240} className="max-w-[280px]">
-                      <PieChart>
-                        <Pie data={costComposition} dataKey="value" nameKey="name" innerRadius={55} outerRadius={95} paddingAngle={2}>
-                          {costComposition.map((c, i) => <Cell key={i} fill={c.color} />)}
-                        </Pie>
-                        <Tooltip formatter={v => fmtBRL(Number(v))} />
-                      </PieChart>
-                    </ResponsiveContainer>
-                    <div className="flex-1 w-full space-y-2">
-                      {costComposition.map(c => (
-                        <div key={c.name} className="flex items-center justify-between text-sm py-1.5 border-b border-gray-50">
-                          <span className="flex items-center gap-2 text-gray-600"><span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ background: c.color }} />{c.name}</span>
-                          <span className="font-semibold text-gray-900">{fmtBRL(c.value)}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )
-              }
-            </div>
-
-            {/* Escolas por situação financeira */}
-            <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
-              <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
-                <h2 className="font-bold text-gray-900">Escolas por situação financeira</h2>
-                <span className="text-xs text-gray-400">{churnCount} churn</span>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full">
-                  <thead>
-                    <tr className="bg-gray-50 border-b border-gray-100">
-                      {['Escola', 'Plano', 'Status', 'MRR', 'Asaas', 'Ações'].map(h => (
-                        <th key={h} className="px-5 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">{h}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-50">
-                    {loading ? Array(4).fill(0).map((_, i) => (
-                      <tr key={i}>{Array(6).fill(0).map((_, j) => <td key={j} className="px-5 py-3"><div className="h-4 bg-gray-100 rounded animate-pulse" /></td>)}</tr>
-                    )) : institutions.map(i => {
-                      const stMap: Record<string, { l: string; c: string; bg: string }> = {
-                        active:           { l: 'Ativo',             c: '#16a34a', bg: '#f0fdf4' },
-                        pending_contract: { l: 'Aguard. contrato',  c: '#6366f1', bg: '#eef2ff' },
-                        pending_payment:  { l: 'Aguard. pagamento', c: '#d97706', bg: '#fffbeb' },
-                        suspended:        { l: 'Suspenso',          c: '#dc2626', bg: '#fef2f2' },
-                        cancelled:        { l: 'Cancelado',         c: '#9ca3af', bg: '#f3f4f6' },
-                      }
-                      const st = stMap[i.plan_status] || { l: i.plan_status, c: '#6b7280', bg: '#f3f4f6' }
-                      return (
-                        <tr key={i.id} className="hover:bg-gray-50 cursor-pointer" onClick={() => setSchoolDrawer(i)}>
-                          <td className="px-5 py-3 font-semibold text-gray-900 text-sm">{i.name}</td>
-                          <td className="px-5 py-3 text-sm text-gray-500 capitalize">{i.plan || '—'}</td>
-                          <td className="px-5 py-3">
-                            <span className="text-xs font-bold px-2 py-0.5 rounded-full" style={{ color: st.c, background: st.bg }}>{st.l}</span>
-                          </td>
-                          <td className="px-5 py-3 text-sm font-semibold text-gray-700">
-                            {i.plan === 'gratuito' ? <span className="text-purple-600">Gratuito</span> : fmtBRL(i.monthly_value || 550)}
-                          </td>
-                          <td className="px-5 py-3 text-xs">
-                            {i.asaas_customer_id
-                              ? <span className="text-green-600 font-semibold flex items-center gap-1"><CheckCircle2 className="w-3.5 h-3.5" /> Vinculado</span>
-                              : <span className="text-gray-400">Não vinculado</span>}
-                          </td>
-                          <td className="px-5 py-3" onClick={e => e.stopPropagation()}>
-                            <div className="flex gap-1">
-                              {i.plan_status === 'suspended'
-                                ? <button onClick={() => handleReactivate(i)} className="flex items-center gap-1 text-xs px-2 py-1.5 bg-green-50 text-green-700 rounded-lg font-semibold hover:bg-green-100">
-                                    <Unlock className="w-3 h-3" /> Reativar
-                                  </button>
-                                : i.plan_status === 'active'
-                                ? <button onClick={() => handleSuspend(i)} className="flex items-center gap-1 text-xs px-2 py-1.5 bg-red-50 text-red-600 rounded-lg font-semibold hover:bg-red-100">
-                                    <Lock className="w-3 h-3" /> Suspender
-                                  </button>
-                                : null
-                              }
-                            </div>
-                          </td>
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
         )}
 
         {/* ══════════════════════════ TAB: Receitas ══════════════════════════ */}
@@ -1895,180 +1735,6 @@ export default function AdminFinancial() {
                   </div>
               }
             </div>
-          </div>
-        )}
-
-        {/* ══════════════════════════ TAB: Custos ══════════════════════════ */}
-        {tab === 'costs' && (
-          <div className="space-y-6">
-            <div className="flex items-start gap-2 bg-amber-50 border border-amber-200 rounded-xl px-4 py-2.5 text-xs text-amber-800">
-              <AlertCircle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
-              <span>Custos fixos/recorrentes (tabela abaixo) refletem a configuração <strong>atual</strong> — sem data de início/fim, não variam com o período selecionado. Só as saídas manuais respeitam o período.</span>
-            </div>
-
-            <div className="aion-snap grid grid-cols-2 lg:grid-cols-4 gap-4">
-              {[
-                { label: 'Custos/mês (recorrente)', value: fmtBRL(platformCostsMonthly), sub: 'custos fixos ativos', grad: 'from-red-500 to-rose-600', icon: DollarSign },
-                { label: 'Saídas manuais (período)', value: fmtBRL(manualSaidasPeriod.reduce((s, e) => s + (e.amount || 0), 0)), sub: 'lançamentos avulsos', grad: 'from-orange-500 to-red-500', icon: AlertTriangle },
-                { label: 'Custo com pessoal', value: fmtBRL(folhaPeriodo), sub: 'categoria "folha" no período', grad: 'from-purple-500 to-fuchsia-600', icon: Briefcase },
-                { label: 'Custos do período (total)', value: fmtBRL(custosPeriodo), sub: 'fixos + variáveis + comissões', grad: 'from-gray-600 to-gray-800', icon: Wallet },
-              ].map(k => {
-                const Icon = k.icon
-                return (
-                  <div key={k.label} className="bg-white rounded-2xl border border-gray-200 p-5 shadow-sm">
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">{k.label}</p>
-                        <p className="text-xl font-bold text-gray-900">{k.value}</p>
-                        <p className="text-xs text-gray-400 mt-1">{k.sub}</p>
-                      </div>
-                      <div className={`w-10 h-10 rounded-xl bg-gradient-to-br ${k.grad} flex items-center justify-center flex-shrink-0`}>
-                        <Icon className="w-5 h-5 text-white" />
-                      </div>
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-
-            <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
-              <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between flex-wrap gap-2">
-                <h2 className="font-bold text-gray-900">Custos operacionais</h2>
-                <div className="flex gap-2">
-                  <button onClick={() => openNewEntry('saida')}
-                    className="flex items-center gap-2 px-4 py-2 border border-gray-200 text-gray-700 rounded-xl font-semibold text-sm hover:bg-gray-50">
-                    <Plus className="w-4 h-4" /> Saída manual
-                  </button>
-                  <button onClick={() => setCostModal('new')}
-                    className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-cyan-500 to-blue-600 text-white rounded-xl font-semibold text-sm">
-                    <Plus className="w-4 h-4" /> Custo fixo
-                  </button>
-                </div>
-              </div>
-              {costRows.length === 0 ? (
-                <div className="p-12 text-center text-gray-400">
-                  <DollarSign className="w-10 h-10 mx-auto mb-2 text-gray-200" />
-                  <p className="text-sm">Nenhum custo cadastrado</p>
-                </div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full">
-                    <thead>
-                      <tr className="bg-gray-50 border-b border-gray-100">
-                        {['Nome', 'Valor', 'Categoria', 'Origem', 'Status', 'Ações'].map(h => (
-                          <th key={h} className="px-5 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">{h}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-gray-50">
-                      {costRows.map(c => (
-                        <tr key={c.id} className="hover:bg-gray-50">
-                          <td className="px-5 py-3">
-                            <p className="font-semibold text-gray-900 text-sm">{c.name}</p>
-                            {c.folhaTipo && <p className="text-xs text-gray-400 mt-0.5">{FOLHA_TIPO_MAP[c.folhaTipo] || c.folhaTipo}</p>}
-                          </td>
-                          <td className="px-5 py-3 font-bold text-gray-800 text-sm">{fmtBRL(c.amount)}</td>
-                          <td className="px-5 py-3 text-sm text-gray-500">{ENTRY_CATEGORY_MAP[c.category] || c.category}</td>
-                          <td className="px-5 py-3">
-                            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${c.source === 'platform' ? 'bg-cyan-100 text-cyan-700' : 'bg-purple-100 text-purple-700'}`}>
-                              {c.source === 'platform' ? (c.recurrence === 'monthly' ? 'Fixo mensal' : c.recurrence === 'yearly' ? 'Fixo anual' : 'Avulso') : 'Manual'}
-                            </span>
-                          </td>
-                          <td className="px-5 py-3">
-                            {c.source === 'platform' ? (
-                              <span className={`text-xs font-bold px-2.5 py-1 rounded-full ${c.active ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-400'}`}>
-                                {c.active ? 'Ativo' : 'Inativo'}
-                              </span>
-                            ) : '—'}
-                          </td>
-                          <td className="px-5 py-3">
-                            <div className="flex gap-1">
-                              <button onClick={() => c.source === 'platform' ? setCostModal(c.raw) : setEntryModal(c.raw)} className="p-1.5 text-gray-400 hover:text-cyan-600 hover:bg-cyan-50 rounded-lg">
-                                <Eye className="w-3.5 h-3.5" />
-                              </button>
-                              <button onClick={async () => {
-                                if (!confirm(`Excluir "${c.name}"?`)) return
-                                if (c.source === 'platform') await supabase.from('platform_costs').delete().eq('id', c.raw.id)
-                                else await supabase.from('financial_entries').delete().eq('id', c.raw.id)
-                                showToast('Custo excluído.'); loadData()
-                              }} className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg">
-                                <Ban className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* ══════════════════════════ TAB: Comissões ══════════════════════════ */}
-        {tab === 'commissions' && (
-          <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
-            <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between flex-wrap gap-2">
-              <div>
-                <h2 className="font-bold text-gray-900">Comissões de consultor</h2>
-                <p className="text-xs text-gray-400 mt-0.5 capitalize">{periodLabel} — {fmtBRL(commissionsPending)} pendente · {fmtBRL(commissionsPaid)} paga</p>
-              </div>
-              <button onClick={() => setCommissionModal('new')}
-                className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-cyan-500 to-blue-600 text-white rounded-xl font-semibold text-sm">
-                <Plus className="w-4 h-4" /> Nova comissão
-              </button>
-            </div>
-            {commissionsInPeriod.length === 0 ? (
-              <div className="p-12 text-center text-gray-400">
-                <Users className="w-10 h-10 mx-auto mb-2 text-gray-200" />
-                <p className="text-sm">Nenhuma comissão no período selecionado</p>
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full">
-                  <thead>
-                    <tr className="bg-gray-50 border-b border-gray-100">
-                      {['Consultor', 'Escola', 'Tipo', 'Valor', 'Status', 'Pagamento', 'Ações'].map(h => (
-                        <th key={h} className="px-5 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">{h}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-50">
-                    {commissionsInPeriod.map(c => {
-                      const st = COMMISSION_STATUS_MAP[c.status] || COMMISSION_STATUS_MAP.pendente
-                      const consultantName = consultants.find(cs => cs.id === c.consultant_id)?.full_name || '—'
-                      return (
-                        <tr key={c.id} className="hover:bg-gray-50">
-                          <td className="px-5 py-3 font-semibold text-gray-900 text-sm">{consultantName}</td>
-                          <td className="px-5 py-3 text-sm text-gray-500">{(c as any).institutions?.name || '—'}</td>
-                          <td className="px-5 py-3 text-xs text-gray-500">{COMMISSION_TYPE_MAP[c.type] || c.type}</td>
-                          <td className="px-5 py-3 font-bold text-gray-800 text-sm">{fmtBRL(c.amount)}</td>
-                          <td className="px-5 py-3">
-                            <span className="text-xs font-bold px-2.5 py-1 rounded-full" style={{ color: st.c, background: st.bg }}>{st.l}</span>
-                          </td>
-                          <td className="px-5 py-3 text-sm text-gray-500">{c.payment_date ? new Date(c.payment_date + 'T12:00:00').toLocaleDateString('pt-BR') : '—'}</td>
-                          <td className="px-5 py-3">
-                            <div className="flex gap-1">
-                              <button onClick={() => setCommissionModal(c)} className="p-1.5 text-gray-400 hover:text-cyan-600 hover:bg-cyan-50 rounded-lg">
-                                <Eye className="w-3.5 h-3.5" />
-                              </button>
-                              <button onClick={async () => {
-                                if (!confirm(`Excluir comissão de "${consultantName}"?`)) return
-                                await supabase.from('consultant_commissions').delete().eq('id', c.id)
-                                showToast('Comissão excluída.'); loadData()
-                              }} className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg">
-                                <Ban className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
           </div>
         )}
 
@@ -2202,6 +1868,7 @@ export default function AdminFinancial() {
                 })}
               </>
             )}
+            <InadimplenciaOutras showToast={showToast} onChanged={refreshOutras} />
           </div>
         )}
 
@@ -2301,6 +1968,7 @@ export default function AdminFinancial() {
                 </div>
               )}
             </div>
+            <NotaFiscalOutras showToast={showToast} onChanged={refreshOutras} />
           </div>
         )}
 
