@@ -19,6 +19,13 @@ const waLink = (phone: string, text: string) => { let d = phone.replace(/\D/g, '
 const decKey = (d?: Decision) => !d ? 'pending' : d.status === 'granted' ? `p:${d.scholarship_pct}` : d.status
 const decLabel = (d?: Decision) => !d || d.status === 'pending' ? 'Sem decisão' : d.status === 'granted' ? `Bolsa ${d.scholarship_pct}%` : d.status === 'waitlist' ? 'Lista de espera' : 'Sem bolsa'
 
+const VIEW_HINT = {
+  ranking: 'Veja a nota e a posição de cada aluno e escolha a decisão da bolsa. Quem faltou não entra no ranking.',
+  bolsas: 'Defina quantas bolsas de cada faixa e distribua pelo ranking. Os pais só veem quando você liberar a etapa 3.',
+  contest: 'Responda aos pais que contestaram uma questão, o cartão ou a redação.',
+  divulgar: 'Libere o resultado aos pais em etapas e escolha o que eles enxergam.',
+} as const
+
 export default function ConcursoResultados({ contest, cands, onChanged }: { contest: Contest; cands: Candidate[]; onChanged: () => void }) {
   const [results, setResults] = useState<Res[]>([])
   const [essays, setEssays] = useState<Essay[]>([])
@@ -29,9 +36,12 @@ export default function ConcursoResultados({ contest, cands, onChanged }: { cont
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
   const [confirmPub, setConfirmPub] = useState<number | null>(null)
+  const [view, setView] = useState<'ranking' | 'bolsas' | 'contest' | 'divulgar'>('ranking')
+  const [appealsPending, setAppealsPending] = useState(0)
   const link = contest.public_slug ? `${window.location.origin}/bolsas/${contest.public_slug}/resultado` : ''
 
   const load = useCallback(async () => {
+    db.from('contest_appeals').select('id', { count: 'exact', head: true }).eq('contest_id', contest.id).eq('status', 'pending').then(({ count }: any) => setAppealsPending(count ?? 0))
     const [r, e, d, i] = await Promise.all([
       db.from('contest_results').select('candidate_id,score,total').eq('contest_id', contest.id),
       db.from('contest_essays').select('*').eq('contest_id', contest.id),
@@ -103,6 +113,67 @@ export default function ConcursoResultados({ contest, cands, onChanged }: { cont
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       {msg && <div role="status" style={{ position: 'fixed', left: '50%', bottom: 24, transform: 'translateX(-50%)', zIndex: 200, maxWidth: 'min(520px, calc(100vw - 24px))', background: BRAND.ink, color: '#fff', borderRadius: 14, padding: '12px 18px', fontSize: 14.5, fontWeight: 700, boxShadow: '0 14px 40px -12px rgba(0,0,0,.5)' }}>{msg}</div>}
 
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(140px,1fr))', gap: 6, background: '#fff', border: `1px solid ${BRAND.line}`, borderRadius: 14, padding: 4 }}>
+        {([['ranking', 'Ranking'], ['bolsas', 'Bolsas'], ['contest', 'Contestações'], ['divulgar', 'Divulgar']] as [typeof view, string][]).map(([k, l]) => (
+          <button key={k} role="tab" aria-selected={view === k} onClick={() => setView(k)} style={{ border: 0, borderRadius: 10, padding: '10px 8px', cursor: 'pointer', fontFamily: 'inherit', fontWeight: 700, fontSize: 13.5, whiteSpace: 'nowrap', textAlign: 'center', background: view === k ? BRAND.primary : 'transparent', color: view === k ? '#fff' : BRAND.muted }}>
+            {l}{k === 'contest' && appealsPending > 0 && <span style={{ marginLeft: 6, background: view === k ? '#fff' : '#B45309', color: view === k ? BRAND.primary : '#fff', borderRadius: 99, padding: '1px 7px', fontSize: 12 }}>{appealsPending}</span>}
+          </button>
+        ))}
+      </div>
+      <div style={{ fontSize: 13.5, color: BRAND.muted }}>{VIEW_HINT[view]}</div>
+
+      {view === 'ranking' && <>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(130px,1fr))', gap: 10 }}>
+        {([['Inscritos', cands.length], ['Faltaram', absentN], ['Com nota', rows.filter(r => r.final != null).length], ['Sem nota', missing], ['Redação por corrigir', essayPending], ['Sem decisão', undecided]] as [string, number][]).map(([l, v]) => (
+          <div key={l} style={card}><div style={{ fontSize: 12.5, fontWeight: 700, color: BRAND.muted }}>{l}</div><div style={{ fontSize: 26, fontWeight: 800, color: BRAND.ink }}>{v}</div></div>
+        ))}
+      </div>
+
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+        <select style={sel} value={grade} onChange={e => setGrade(e.target.value)}><option value="">Todas as séries</option>{(contest.grades.length ? contest.grades : GRADES).map(g => <option key={g}>{g}</option>)}</select>
+        <button style={btn()} onClick={printRanking}>Imprimir lista (PDF)</button>
+      </div>
+
+      <div style={{ ...card, padding: 0, overflow: 'hidden' }}>
+        {shown.length === 0 && <div style={{ padding: 16, fontSize: 14, color: BRAND.muted }}>Nenhum inscrito.</div>}
+        {shown.map((r, i) => (
+          <div key={r.c.id} style={{ padding: '12px 14px', borderTop: i ? `1px solid ${BRAND.line}` : 0, display: 'grid', gap: 8 }}>
+            <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+              <div style={{ width: 38, fontWeight: 800, fontSize: 16, color: BRAND.primaryDark, flex: 'none' }}>{r.pos != null ? `${r.pos}º` : '—'}</div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontWeight: 700, color: BRAND.ink, fontSize: 14.5 }}>{candName(r.c)}</div>
+                <div style={{ fontSize: 12.5, color: BRAND.muted }}>nº {r.c.number} · {r.c.grade}</div>
+              </div>
+              <div style={{ textAlign: 'right', flex: 'none' }}>
+                <div style={{ fontWeight: 800, fontSize: 18, color: BRAND.ink, lineHeight: 1 }}>{r.final ?? '-'}</div>
+                <div style={{ fontSize: 11.5, color: BRAND.muted }}>nota final</div>
+              </div>
+            </div>
+            <div style={{ fontSize: 13, color: BRAND.muted, paddingLeft: 48 }}>{isAbsent(r.c) ? <b style={{ color: '#B91C1C' }}>Faltou, não fez a prova</b> : <>{r.hits ? <b style={{ color: BRAND.ink }}>{r.hits} acertos</b> : 'Sem cartão lido'} · Objetiva {r.obj ?? '-'}{r.hasEssay ? ` · Redação ${r.essay ?? 'pendente'}` : ''}</>}</div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', paddingLeft: 48 }}>
+              <select style={{ ...sel, flex: '1 1 150px', minWidth: 0 }} value={decKey(r.dec)} disabled={r.final == null} onChange={e => setDecision(r.c.id, e.target.value)} aria-label={`Decisão para ${r.c.student_name}`}>
+                <option value="pending">Sem decisão</option>
+                {contest.scholarship_tiers.map(t => <option key={t.label} value={`p:${t.percent}`}>Bolsa {t.label}</option>)}
+                <option value="waitlist">Lista de espera</option><option value="denied">Sem bolsa</option>
+              </select>
+              {published && r.c.phone && <a style={{ ...btn(), textDecoration: 'none', padding: '7px 12px', fontSize: 12.5 }} target="_blank" rel="noreferrer" href={waLink(r.c.phone, `Olá, ${r.c.responsible_name}! O resultado do ${contest.name} já está disponível. Para ver o de ${r.c.student_name}, acesse ${link} e informe o número da inscrição (${r.c.number}) e a data de nascimento do aluno.`)}>Avisar no WhatsApp</a>}
+            </div>
+          </div>
+        ))}
+      </div>
+      </>}
+
+      {view === 'bolsas' && <>
+      <PlanoBolsas contest={contest} rows={rows} onChanged={onChanged} flash={flash} reload={load} />
+
+      </>}
+
+      {view === 'contest' && <>
+      <Contestacoes contest={contest} cands={cands} onChanged={onChanged} flash={flash} />
+
+      </>}
+
+      {view === 'divulgar' && <>
       <div style={card}>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
           <div style={{ fontWeight: 800, fontSize: 16, color: BRAND.ink, flex: 1 }}>Divulgação do resultado</div>
@@ -112,7 +183,7 @@ export default function ConcursoResultados({ contest, cands, onChanged }: { cont
         <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'center' }}>
           {qr && <img src={qr} alt="QR code do resultado" style={{ width: 110, height: 110, border: `1px solid ${BRAND.line}`, borderRadius: 10 }} />}
           <div style={{ flex: 1, minWidth: 220 }}>
-            <div style={{ fontSize: 13, color: BRAND.muted, wordBreak: 'break-all' }}>{link || 'Defina o endereço da página na aba Concurso para gerar o QR code.'}</div>
+            <div style={{ fontSize: 13, color: BRAND.muted, overflowWrap: 'anywhere' }}>{link || 'Defina o endereço da página na aba Concurso para gerar o QR code.'}</div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
               {link && <button style={btn()} onClick={() => navigator.clipboard?.writeText(link).then(() => flash('Link copiado.'))}>Copiar link</button>}
               {qr && <button style={btn()} onClick={printQr}>Imprimir QR code</button>}
@@ -150,41 +221,7 @@ export default function ConcursoResultados({ contest, cands, onChanged }: { cont
 
       <AnulacaoQuestoes contest={contest} onChanged={onChanged} flash={flash} />
 
-      <Contestacoes contest={contest} cands={cands} onChanged={onChanged} flash={flash} />
-
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(130px,1fr))', gap: 10 }}>
-        {([['Inscritos', cands.length], ['Faltaram', absentN], ['Com nota', rows.filter(r => r.final != null).length], ['Sem nota', missing], ['Redação por corrigir', essayPending], ['Sem decisão', undecided]] as [string, number][]).map(([l, v]) => (
-          <div key={l} style={card}><div style={{ fontSize: 12.5, fontWeight: 700, color: BRAND.muted }}>{l}</div><div style={{ fontSize: 26, fontWeight: 800, color: BRAND.ink }}>{v}</div></div>
-        ))}
-      </div>
-
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-        <select style={sel} value={grade} onChange={e => setGrade(e.target.value)}><option value="">Todas as séries</option>{(contest.grades.length ? contest.grades : GRADES).map(g => <option key={g}>{g}</option>)}</select>
-        <button style={btn()} onClick={printRanking}>Imprimir lista (PDF)</button>
-      </div>
-
-      <PlanoBolsas contest={contest} rows={rows} onChanged={onChanged} flash={flash} reload={load} />
-
-      <div style={{ ...card, padding: 0, overflow: 'hidden' }}>
-        {shown.length === 0 && <div style={{ padding: 16, fontSize: 14, color: BRAND.muted }}>Nenhum inscrito.</div>}
-        {shown.map((r, i) => (
-          <div key={r.c.id} style={{ display: 'flex', gap: 10, padding: '10px 14px', alignItems: 'center', borderTop: i ? `1px solid ${BRAND.line}` : 0, flexWrap: 'wrap' }}>
-            <div style={{ width: 40, fontWeight: 800, color: BRAND.primaryDark }}>{r.pos != null ? `${r.pos}º` : '—'}</div>
-            <div style={{ flex: 1, minWidth: 170 }}>
-              <div style={{ fontWeight: 700, color: BRAND.ink, fontSize: 14.5 }}>{candName(r.c)}</div>
-              <div style={{ fontSize: 12.5, color: BRAND.muted }}>{r.c.number} · {r.c.grade}</div>
-            </div>
-            <div style={{ fontSize: 12.5, color: BRAND.muted, minWidth: 190 }}>{isAbsent(r.c) ? 'Não fez a prova' : <>{r.hits ? <b style={{ color: BRAND.ink }}>{r.hits} acertos</b> : 'Sem cartão lido'} · Objetiva {r.obj ?? '-'}{r.hasEssay ? ` · Redação ${r.essay ?? 'pendente'}` : ''}</>}</div>
-            <div style={{ minWidth: 56, fontWeight: 800, fontSize: 16, color: BRAND.ink }}>{r.final ?? '-'}</div>
-            {published && r.c.phone && <a style={{ ...btn(), textDecoration: 'none', padding: '7px 10px', fontSize: 12.5 }} target="_blank" rel="noreferrer" href={waLink(r.c.phone, `Olá, ${r.c.responsible_name}! O resultado do ${contest.name} já está disponível. Para ver o de ${r.c.student_name}, acesse ${link} e informe o número da inscrição (${r.c.number}) e a data de nascimento do aluno.`)}>WhatsApp</a>}
-            <select style={sel} value={decKey(r.dec)} disabled={r.final == null} onChange={e => setDecision(r.c.id, e.target.value)} aria-label={`Decisão para ${r.c.student_name}`}>
-              <option value="pending">Sem decisão</option>
-              {contest.scholarship_tiers.map(t => <option key={t.label} value={`p:${t.percent}`}>Bolsa {t.label}</option>)}
-              <option value="waitlist">Lista de espera</option><option value="denied">Sem bolsa</option>
-            </select>
-          </div>
-        ))}
-      </div>
+      </>}
     </div>
   )
 }
