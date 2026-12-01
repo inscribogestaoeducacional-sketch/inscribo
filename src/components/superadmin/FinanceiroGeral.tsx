@@ -12,6 +12,7 @@ import {
   CheckCircle2, X, Settings2, Search, Repeat, Layers, Zap, AlertTriangle,
 } from 'lucide-react'
 import FinanceiroConfig from './FinanceiroConfig'
+import FinanceiroPills from './FinanceiroPills'
 import FinanceiroRelatorios from './FinanceiroRelatorios'
 import FinanceiroInvestimentos from './FinanceiroInvestimentos'
 import FinanceiroAsaas from './FinanceiroAsaas'
@@ -344,6 +345,7 @@ function FinanceiroVisao({ periodStart, periodEnd, periodLabel, userId, showToas
   const [categoryFilter, setCategoryFilter] = useState('all')
   const [accountFilter, setAccountFilter] = useState('all')
   const [search, setSearch] = useState('')
+  const [showAllAccounts, setShowAllAccounts] = useState(false)
   const [modal, setModal] = useState<Entry | 'new' | null>(null)
   const [config, setConfig] = useState<null | 'contas' | 'recorrentes'>(null)
 
@@ -411,7 +413,7 @@ function FinanceiroVisao({ periodStart, periodEnd, periodLabel, userId, showToas
   const totalAll = sums(entries.filter(e => activeCompanies.some(c => c.id === e.company_id)))
 
   // Saldo de cada conta até o fim do período.
-  const accountBalances = accounts.filter(a => a.active && companyById.get(a.company_id)?.active).map(a => ({
+  const accountBalances = accounts.filter(a => a.active && companyById.get(a.company_id)?.active && (showAllAccounts || entries.some(e => e.account_id === a.id))).map(a => ({
     a, saldo: entries.filter(e => e.account_id === a.id && e.status === 'pago' && e.entry_date <= periodEnd)
       .reduce((s, e) => s + (e.type === 'entrada' ? e.amount : -e.amount), 0),
   }))
@@ -577,10 +579,10 @@ function FinanceiroVisao({ periodStart, periodEnd, periodLabel, userId, showToas
               <div className="flex items-start justify-between gap-3">
                 <div className="flex-1 min-w-0">
                   <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">{kp.label}</p>
-                  {loading ? <div className="h-7 w-20 bg-gray-100 rounded animate-pulse" /> : <p className="text-xl font-bold text-gray-900">{kp.value}</p>}
+                  {loading ? <div className="h-7 w-20 bg-gray-100 rounded animate-pulse" /> : <p className="text-lg sm:text-xl font-bold text-gray-900 whitespace-nowrap">{kp.value}</p>}
                   {!loading && <p className="text-xs text-gray-400 mt-1">{kp.sub}</p>}
                 </div>
-                <div className={`w-10 h-10 rounded-xl bg-gradient-to-br ${kp.grad} flex items-center justify-center flex-shrink-0`}><Icon className="w-5 h-5 text-white" /></div>
+                <div className={`hidden sm:flex w-10 h-10 rounded-xl bg-gradient-to-br ${kp.grad} items-center justify-center flex-shrink-0`}><Icon className="w-5 h-5 text-white" /></div>
               </div>
             </div>
           )
@@ -591,7 +593,7 @@ function FinanceiroVisao({ periodStart, periodEnd, periodLabel, userId, showToas
       <div className="grid lg:grid-cols-2 gap-6">
         <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
           <h2 className="font-bold text-gray-900 mb-1">Saldo por conta</h2>
-          <p className="text-xs text-gray-400 mb-3">Onde está o dinheiro, até o fim do período.</p>
+          <p className="text-xs text-gray-400 mb-3">Onde está o dinheiro, até o fim do período. <button type="button" onClick={() => setShowAllAccounts(v => !v)} className="font-semibold underline" style={{ color: '#007A6E' }}>{showAllAccounts ? 'Só contas com movimento' : 'Mostrar todas as contas'}</button></p>
           <div className="divide-y divide-gray-50">
             {accountBalances.map(({ a, saldo }) => (
               <button key={a.id} onClick={() => { setCompanyFilter(a.company_id); setAccountFilter(a.id) }} className="w-full flex items-center gap-3 py-2.5 text-left hover:bg-gray-50 rounded-lg px-1">
@@ -780,15 +782,7 @@ export default function FinanceiroGeral(props: Props) {
   ]
   return (
     <div className="space-y-5 pb-24 lg:pb-0">
-      <div className="flex gap-0 sm:gap-1 overflow-x-auto border-b border-gray-200" style={{ flexWrap: "nowrap" }} role="tablist">
-        {tabs.map(t => (
-          <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}
-            className={`px-2 sm:px-4 py-2.5 text-[13px] sm:text-sm font-semibold whitespace-nowrap shrink-0 border-b-2 -mb-px transition-colors ${tab === t.id ? 'border-cyan-500 text-cyan-700' : 'border-transparent text-gray-500 hover:text-gray-800'}`}>
-            {t.label}
-            {t.id === 'asaas' && pending > 0 && <span className="ml-2 inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-amber-500 text-white text-[11px]">{pending}</span>}
-          </button>
-        ))}
-      </div>
+      <FinanceiroPills small value={tab} onChange={id => setTab(id as SubTab)} tabs={tabs.map(t => ({ id: t.id, label: t.id === 'asaas' && pending > 0 ? `Asaas (${pending})` : t.label }))} />
       {tab === 'visao' && <FinanceiroVisao {...props} />}
       {tab === 'relatorios' && <FinanceiroRelatorios {...props} />}
       {tab === 'investimentos' && <FinanceiroInvestimentos {...props} />}
