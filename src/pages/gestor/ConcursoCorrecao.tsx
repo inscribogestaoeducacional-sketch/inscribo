@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Camera, FileUp, Loader2, Keyboard, CheckCircle2, AlertTriangle, FileText, Eye } from 'lucide-react'
 import { BRAND } from '../../lib/brand'
-import { db, GRADES, LETTERS, essayFor, type Essay, type Candidate, type Contest, type Question, type Subject, candName } from '../../lib/concurso'
+import { db, GRADES, LETTERS, essayFor, isAbsent, type Essay, type Candidate, type Contest, type Question, type Subject, candName } from '../../lib/concurso'
 import { gradeAnswers, readCard, readCardFree, type Flag } from '../../lib/omr'
 import { ContestImg } from '../../components/concurso/media'
 import CorrecaoCamera, { type Outcome, type Parsed } from './CorrecaoCamera'
@@ -28,8 +28,8 @@ const VIEW_HINT = {
 } as const
 
 export default function ConcursoCorrecao({ contest, subjects, questions, cands, onChanged }: { contest: Contest; subjects: Subject[]; questions: Question[]; cands: Candidate[]; onChanged?: () => void }) {
-  const [absent, setAbsent] = useState<Set<string>>(() => new Set(cands.filter(c => c.present === false).map(c => c.id)))
-  useEffect(() => { setAbsent(new Set(cands.filter(c => c.present === false).map(c => c.id))) }, [cands])
+  const [absent, setAbsent] = useState<Set<string>>(() => new Set(cands.filter(c => isAbsent(c)).map(c => c.id)))
+  useEffect(() => { setAbsent(new Set(cands.filter(c => isAbsent(c)).map(c => c.id))) }, [cands])
   const [confirmAbs, setConfirmAbs] = useState(false)
   const [view, setView] = useState<'cards' | 'presenca' | 'redacoes'>('cards')
   const [essayTeachers, setEssayTeachers] = useState<{ user_id: string | null; full_name: string }[]>([])

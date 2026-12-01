@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 import { ArrowRight, Check, Lock } from 'lucide-react'
 import { BRAND } from '../../lib/brand'
-import { db, essayFor, type Candidate, type Contest, type Question } from '../../lib/concurso'
+import { db, essayFor, isAbsent, type Candidate, type Contest, type Question } from '../../lib/concurso'
 
 type Go = (tab: string) => void
 type Status = 'done' | 'now' | 'todo' | 'wait'
@@ -33,9 +33,9 @@ export default function ConcursoTrilha({ contest, cands, questions, onGo }: { co
   const placed = regular.filter(c => c.room_id).length
   const i = info ?? { closed: 0, rooms: 0, read: 0, essays: 0, essaysIn: 0 }
   const stage = contest.release_stage ?? 0
-  const absentN = cands.filter(c => c.present === false).length
+  const absentN = cands.filter(c => isAbsent(c)).length
   const noCard = Math.max(0, cands.length - absentN - i.read)
-  const essayNeed = cands.filter(c => c.present !== false && contest.has_essay && essayFor(contest, c.grade).enabled).length
+  const essayNeed = cands.filter(c => !isAbsent(c) && contest.has_essay && essayFor(contest, c.grade).enabled).length
   const basicsOk = !!(contest.exam_date && grades.length && contest.location && contest.public_slug)
   const closedOk = grades.length > 0 && i.closed >= grades.length
 

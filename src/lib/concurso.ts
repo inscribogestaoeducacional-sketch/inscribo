@@ -24,7 +24,7 @@ export type Contest = { id: string; institution_id: string; name: string; year: 
 export type Essay = { id: string; candidate_id: string; scan_path: string | null; scores: Record<string, number>; total: number | null; max_total: number | null; annulled: boolean; note: string | null; graded_by?: string | null; graded_at?: string | null }
 export type Decision = { id: string; candidate_id: string; scholarship_pct: number | null; status: 'pending' | 'granted' | 'waitlist' | 'denied'; note: string | null }
 export type ExtraField = { id: string; label: string; type: 'text' | 'select'; options?: string[]; required?: boolean }
-export type Candidate = { id: string; contest_id: string; lead_id: string | null; number: number; student_name: string; grade: string; responsible_name: string; phone: string; email: string | null; origin_school: string | null; answers: Record<string, string>; created_at: string; version: string | null; birth_date: string | null; student_cpf: string | null; room_id?: string | null; present?: boolean | null; avulso?: boolean }
+export type Candidate = { id: string; contest_id: string; lead_id: string | null; number: number; student_name: string; grade: string; responsible_name: string; phone: string; email: string | null; origin_school: string | null; answers: Record<string, string>; created_at: string; version: string | null; birth_date: string | null; student_cpf: string | null; room_id?: string | null; present?: boolean | null; avulso?: boolean; duplicate_of?: string | null }
 export type Room = { id: string; institution_id: string; contest_id: string; name: string; capacity: number; grade: string | null; position: number }
 export const slugify = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40)
 export type Subject = { id: string; contest_id: string; name: string; position: number; grades?: string[] | null }
@@ -151,7 +151,7 @@ export const APPEAL_KIND: Record<Appeal['kind'], string> = { questao: 'Questão'
 
 // Plano de bolsas: quantas bolsas de cada faixa, por série ou por segmento (grupo de séries com ranking único).
 export type ScholarshipPlan = { mode: 'grade' | 'group'; groups: { id: string; name: string; grades: string[] }[]; counts: Record<string, Record<string, number>> }
-export const isAbsent = (c: { present?: boolean | null }) => c.present === false
+export const isAbsent = (c: { present?: boolean | null; duplicate_of?: string | null }) => c.present === false || !!c.duplicate_of
 export const segmentOfGrade = (g: string) => /infantil/i.test(g) ? 'Educação Infantil' : /^[1-5]º ano/.test(g) ? 'Fundamental I' : /^[6-9]º ano/.test(g) ? 'Fundamental II' : /série|EM|médio/i.test(g) ? 'Ensino Médio' : 'Outras'
 export function defaultSegments(grades: string[]): ScholarshipPlan['groups'] {
   const order = (g: string) => { const i = GRADES.indexOf(g); return i < 0 ? 99 : i }
