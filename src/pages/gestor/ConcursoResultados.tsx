@@ -113,12 +113,16 @@ export default function ConcursoResultados({ contest, cands, onChanged }: { cont
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       {msg && <div role="status" style={{ position: 'fixed', left: '50%', bottom: 24, transform: 'translateX(-50%)', zIndex: 200, maxWidth: 'min(520px, calc(100vw - 24px))', background: BRAND.ink, color: '#fff', borderRadius: 14, padding: '12px 18px', fontSize: 14.5, fontWeight: 700, boxShadow: '0 14px 40px -12px rgba(0,0,0,.5)' }}>{msg}</div>}
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(140px,1fr))', gap: 6, background: '#fff', border: `1px solid ${BRAND.line}`, borderRadius: 14, padding: 4 }}>
-        {([['ranking', 'Ranking'], ['bolsas', 'Bolsas'], ['contest', 'Contestações'], ['divulgar', 'Divulgar']] as [typeof view, string][]).map(([k, l]) => (
-          <button key={k} role="tab" aria-selected={view === k} onClick={() => setView(k)} style={{ border: 0, borderRadius: 10, padding: '10px 8px', cursor: 'pointer', fontFamily: 'inherit', fontWeight: 700, fontSize: 13.5, whiteSpace: 'nowrap', textAlign: 'center', background: view === k ? BRAND.primary : 'transparent', color: view === k ? '#fff' : BRAND.muted }}>
-            {l}{k === 'contest' && appealsPending > 0 && <span style={{ marginLeft: 6, background: view === k ? '#fff' : '#B45309', color: view === k ? BRAND.primary : '#fff', borderRadius: 99, padding: '1px 7px', fontSize: 12 }}>{appealsPending}</span>}
-          </button>
-        ))}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+        {([['ranking', 'Ranking'], ['bolsas', 'Bolsas'], ['contest', 'Contestações'], ['divulgar', 'Divulgar']] as [typeof view, string][]).map(([k, l]) => {
+          const on = view === k
+          return (
+            <button key={k} type="button" role="tab" aria-selected={on} onClick={() => setView(k)}
+              style={{ display: 'flex', alignItems: 'center', gap: 6, border: on ? 'none' : '1px solid #E3E8F0', background: on ? 'var(--aion-grad)' : '#fff', color: on ? '#fff' : '#5B6B86', fontWeight: 800, fontSize: 12.5, padding: '8px 11px', borderRadius: 999, fontFamily: 'inherit', cursor: 'pointer', boxShadow: on ? '0 8px 18px -10px rgba(0,122,110,.8)' : 'none' }}>
+              {l}{k === 'contest' && appealsPending > 0 && <span style={{ background: on ? '#fff' : '#B45309', color: on ? BRAND.primary : '#fff', borderRadius: 99, padding: '1px 7px', fontSize: 12 }}>{appealsPending}</span>}
+            </button>
+          )
+        })}
       </div>
       <div style={{ fontSize: 13.5, color: BRAND.muted }}>{VIEW_HINT[view]}</div>
 
