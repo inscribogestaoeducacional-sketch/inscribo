@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 import { ArrowRight, Check, Lock } from 'lucide-react'
 import { BRAND } from '../../lib/brand'
-import { db, type Candidate, type Contest, type Question } from '../../lib/concurso'
+import { db, essayFor, type Candidate, type Contest, type Question } from '../../lib/concurso'
 
 type Go = (tab: string) => void
 type Status = 'done' | 'now' | 'todo' | 'wait'
@@ -33,6 +33,9 @@ export default function ConcursoTrilha({ contest, cands, questions, onGo }: { co
   const placed = regular.filter(c => c.room_id).length
   const i = info ?? { closed: 0, rooms: 0, read: 0, essays: 0, essaysIn: 0 }
   const stage = contest.release_stage ?? 0
+  const absentN = cands.filter(c => c.present === false).length
+  const noCard = Math.max(0, cands.length - absentN - i.read)
+  const essayNeed = cands.filter(c => c.present !== false && contest.has_essay && essayFor(contest, c.grade).enabled).length
   const basicsOk = !!(contest.exam_date && grades.length && contest.location && contest.public_slug)
   const closedOk = grades.length > 0 && i.closed >= grades.length
 
@@ -73,6 +76,29 @@ export default function ConcursoTrilha({ contest, cands, questions, onGo }: { co
         <div style={{ height: 8, borderRadius: 99, background: BRAND.line, marginTop: 14, overflow: 'hidden' }} role="progressbar" aria-valuenow={doneCount} aria-valuemax={phases.length} aria-label="Fases concluídas"><div style={{ width: `${(doneCount / phases.length) * 100}%`, height: '100%', background: BRAND.primary }} /></div>
         <div style={{ fontSize: 12.5, color: BRAND.muted, marginTop: 6 }}>{doneCount} de {phases.length} fases concluídas</div>
       </div>
+
+      {(i.read > 0 || absentN > 0 || i.essaysIn > 0) && (
+        <div style={{ ...card, padding: '14px 16px' }}>
+          <div style={{ fontWeight: 800, fontSize: 15, color: BRAND.ink }}>Resumo do dia da prova</div>
+          <div style={{ fontSize: 13, color: BRAND.muted, margin: '2px 0 10px' }}>Quem veio, quem faltou e o que falta ler e corrigir.</div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(120px,1fr))', gap: 8 }}>
+            {([
+              ['Inscritos', cands.length, BRAND.ink],
+              ['Vieram', i.read, '#15803D'],
+              ['Faltaram', absentN, absentN ? '#B91C1C' : BRAND.muted],
+              ['Sem cartão lido', noCard, noCard ? '#B45309' : '#15803D'],
+              ['Redações recebidas', `${i.essaysIn} de ${essayNeed}`, i.essaysIn >= essayNeed ? '#15803D' : '#B45309'],
+              ['Redações corrigidas', `${i.essays} de ${essayNeed}`, i.essays >= essayNeed && essayNeed > 0 ? '#15803D' : '#B45309'],
+            ] as [string, string | number, string][]).map(([l, v, c]) => (
+              <div key={l} style={{ border: `1px solid ${BRAND.line}`, borderRadius: 12, padding: '8px 10px' }}>
+                <div style={{ fontSize: 12, fontWeight: 700, color: BRAND.muted }}>{l}</div>
+                <div style={{ fontSize: 20, fontWeight: 800, color: c }}>{v}</div>
+              </div>
+            ))}
+          </div>
+          <div style={{ marginTop: 10 }}><button onClick={() => onGo('corr')} style={{ ...btn(false), padding: '8px 12px', fontSize: 13 }}>Abrir Correção</button></div>
+        </div>
+      )}
 
       <div style={{ display: 'grid', gap: 8 }}>
         {phases.map((p, idx) => {

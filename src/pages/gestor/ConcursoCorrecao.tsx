@@ -21,16 +21,25 @@ function toJpeg(rect: { data: Uint8ClampedArray; w: number; h: number }): Promis
   return new Promise(r => small.toBlob(r, 'image/jpeg', 0.7))
 }
 
+const VIEW_HINT = {
+  cards: 'Escaneie os cartões-resposta e confira os que a leitura ficou em dúvida.',
+  presenca: 'Marque quem não veio fazer a prova. Quem faltou sai do ranking, das redações e das bolsas.',
+  redacoes: 'Acompanhe as redações recebidas e corrigidas, por série. Toque na redação para ver a folha.',
+} as const
+
 export default function ConcursoCorrecao({ contest, subjects, questions, cands, onChanged }: { contest: Contest; subjects: Subject[]; questions: Question[]; cands: Candidate[]; onChanged?: () => void }) {
   const [absent, setAbsent] = useState<Set<string>>(() => new Set(cands.filter(c => c.present === false).map(c => c.id)))
   useEffect(() => { setAbsent(new Set(cands.filter(c => c.present === false).map(c => c.id))) }, [cands])
   const [confirmAbs, setConfirmAbs] = useState(false)
+  const [view, setView] = useState<'cards' | 'presenca' | 'redacoes'>('cards')
+  const [essayTeachers, setEssayTeachers] = useState<string[]>([])
+  useEffect(() => { db.from('contest_essay_teachers').select('contest_teachers(full_name)').eq('contest_id', contest.id).then(({ data }: any) => setEssayTeachers((data ?? []).map((x: any) => x.contest_teachers?.full_name).filter(Boolean))) }, [contest.id])
   const [versions, setVersions] = useState<ExamVersionRow[]>([])
   const [results, setResults] = useState<Result[]>([])
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState('')
   const [log, setLog] = useState<string[]>([])
-  const [filter, setFilter] = useState<'all' | 'review' | 'ok' | 'missing' | 'absent' | 'noessay' | 'togradeessay'>('all')
+  const [filter, setFilter] = useState<'all' | 'review' | 'ok' | 'missing' | 'absent' | 'noessay' | 'togradeessay' | 'gradedessay'>('all')
   const [essays, setEssays] = useState<Essay[]>([])
   const [viewEssay, setViewEssay] = useState<Candidate | null>(null)
   const [grade, setGrade] = useState('')
@@ -134,11 +143,17 @@ export default function ConcursoCorrecao({ contest, subjects, questions, cands, 
   const hasEssayFor = (c: Candidate) => contest.has_essay && essayFor(contest, c.grade).enabled
   const essayDone = (e?: Essay) => !!e && (e.total != null || e.annulled)
   const rows = cands.filter(c => (!grade || c.grade === grade) && (() => {
-    const r = resOf(c.id)
-    if (filter === 'absent') return absent.has(c.id)
-    if (filter === 'noessay') return !absent.has(c.id) && hasEssayFor(c) && !essayOf(c.id)
-    if (filter === 'togradeessay') return !absent.has(c.id) && hasEssayFor(c) && !!essayOf(c.id) && !essayDone(essayOf(c.id))
-    return filter === 'all' || (filter === 'missing' && !r && !absent.has(c.id)) || (filter === 'review' && r?.status === 'review') || (filter === 'ok' && r && r.status !== 'review')
+    const r = resOf(c.id), ab = absent.has(c.id), e = essayOf(c.id)
+    if (view === 'redacoes') {
+      if (ab || !hasEssayFor(c)) return false
+      if (filter === 'noessay') return !e
+      if (filter === 'togradeessay') return !!e && !essayDone(e)
+      if (filter === 'gradedessay') return essayDone(e)
+      return true
+    }
+    if (view === 'presenca') return filter === 'all' || (filter === 'missing' && !r && !ab) || (filter === 'absent' && ab)
+    if (ab) return false
+    return filter === 'all' || (filter === 'missing' && !r) || (filter === 'review' && r?.status === 'review') || (filter === 'ok' && !!r && r.status !== 'review')
   })())
   const counts = { total: cands.length, read: results.filter(r => r.status !== 'review').length, review: results.filter(r => r.status === 'review').length, missing: cands.filter(c => !resOf(c.id) && !absent.has(c.id)).length, absent: absent.size }
   const withEssay = cands.filter(c => !absent.has(c.id)).filter(hasEssayFor)
@@ -155,6 +170,20 @@ export default function ConcursoCorrecao({ contest, subjects, questions, cands, 
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       {camOpen && <CorrecaoCamera read={img => readPage(img, true)} commit={commitPage} onClose={() => { setCamOpen(false); load() }} />}
       {!hasExam && <div style={{ ...card, background: '#FEF3C7', borderColor: '#FCD34D', color: '#92400E', fontWeight: 700, fontSize: 14 }}>O envio dos cartões só libera depois que você fecha a prova de pelo menos uma série. Vá em Preparar → Montar prova e clique em "Fechar prova e gerar versões". É nesse momento que o gabarito de cada versão é criado.</div>}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+        {([['cards', 'Ler cartões'], ['presenca', 'Presença'], ['redacoes', 'Redações']] as [typeof view, string][]).map(([k, l]) => {
+          const on = view === k
+          return (
+            <button key={k} type="button" role="tab" aria-selected={on} onClick={() => { setView(k); setFilter('all') }}
+              style={{ display: 'flex', alignItems: 'center', gap: 6, border: on ? 'none' : '1px solid #E3E8F0', background: on ? 'var(--aion-grad)' : '#fff', color: on ? '#fff' : '#5B6B86', fontWeight: 800, fontSize: 12.5, padding: '8px 14px', borderRadius: 999, fontFamily: 'inherit', cursor: 'pointer', boxShadow: on ? '0 8px 18px -10px rgba(0,122,110,.8)' : 'none' }}>
+              {l}{k === 'cards' && counts.review > 0 && <span style={{ background: on ? '#fff' : '#B45309', color: on ? BRAND.primary : '#fff', borderRadius: 99, padding: '1px 7px', fontSize: 12 }}>{counts.review}</span>}
+            </button>
+          )
+        })}
+      </div>
+      <div style={{ fontSize: 13.5, color: BRAND.muted }}>{VIEW_HINT[view]}</div>
+
+      {view === 'cards' && <>
       <div style={card}>
         <div style={{ fontWeight: 800, color: BRAND.ink }}>Ler cartões e redações</div>
         <div style={{ fontSize: 13, color: BRAND.muted, margin: '4px 0 12px' }}>Use a câmera (celular ou computador): passe a folha na frente e ela é lida e salva sozinha. Ou envie PDF/fotos (todas as páginas, em ordem qualquer). A leitura acontece neste aparelho; só o resultado é salvo.</div>
@@ -172,11 +201,18 @@ export default function ConcursoCorrecao({ contest, subjects, questions, cands, 
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(130px,1fr))', gap: 10 }}>
-        {([['Inscritos', counts.total, BRAND.ink], ['Corrigidos', counts.read, BRAND.success], ['Para conferir', counts.review, '#B45309'], ['Sem cartão', counts.missing, BRAND.muted], ['Faltaram', counts.absent, '#B91C1C']] as const).map(([l, v, c]) => (
+        {([['Cartões lidos', counts.read, BRAND.success], ['Para conferir', counts.review, '#B45309'], ['Sem cartão', counts.missing, BRAND.muted]] as const).map(([l, v, c]) => (
           <div key={l} style={card}><div style={{ fontSize: 12.5, fontWeight: 700, color: BRAND.muted }}>{l}</div><div style={{ fontSize: 26, fontWeight: 800, color: c }}>{v}</div></div>
         ))}
       </div>
+      </>}
 
+      {view === 'presenca' && <>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(130px,1fr))', gap: 10 }}>
+        {([['Inscritos', counts.total, BRAND.ink], ['Vieram', counts.total - counts.absent - counts.missing, BRAND.success], ['Sem cartão', counts.missing, BRAND.muted], ['Faltaram', counts.absent, '#B91C1C']] as const).map(([l, v, c]) => (
+          <div key={l} style={card}><div style={{ fontSize: 12.5, fontWeight: 700, color: BRAND.muted }}>{l}</div><div style={{ fontSize: 26, fontWeight: 800, color: c }}>{v}</div></div>
+        ))}
+      </div>
       {counts.missing > 0 && (
         <div style={{ ...card, background: '#FFFBEB', borderColor: '#FCD34D', display: 'grid', gap: 8 }}>
           <div style={{ fontWeight: 800, color: BRAND.ink }}>{counts.missing} {counts.missing === 1 ? 'aluno sem cartão lido' : 'alunos sem cartão lido'}</div>
@@ -191,6 +227,9 @@ export default function ConcursoCorrecao({ contest, subjects, questions, cands, 
         </div>
       )}
 
+      </>}
+
+      {view === 'redacoes' && <>
       {eCounts.total > 0 && (
         <div style={{ ...card, display: 'flex', flexDirection: 'column', gap: 8 }}>
           <div style={{ fontWeight: 800, color: BRAND.ink }}>Redações</div>
@@ -210,9 +249,16 @@ export default function ConcursoCorrecao({ contest, subjects, questions, cands, 
         </div>
       )}
 
+      {eCounts.total === 0 && <div style={{ ...card, fontSize: 14, color: BRAND.muted }}>Nenhuma série tem redação neste concurso.</div>}
+      {essayTeachers.length > 0 && <div style={{ fontSize: 13.5, color: BRAND.ink }}><b>Professores de redação:</b> {essayTeachers.join(', ')}.</div>}
+      {essayTeachers.length === 0 && eCounts.total > 0 && <div style={{ background: '#FEF3C7', color: '#92400E', borderRadius: 12, padding: '10px 14px', fontSize: 13.5 }}>Nenhum professor designado para corrigir redação. Vá em Questões → Professores e cotas → Redação.</div>}
+      </>}
+
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        {([['all', 'Todos'], ['review', 'Para conferir'], ['ok', 'Corrigidos'], ['missing', 'Sem cartão'], ['absent', 'Faltaram'], ...(eCounts.total > 0 ? [['noessay', 'Sem redação'], ['togradeessay', 'Redação a corrigir']] : [])] as [typeof filter, string][]).map(([k, l]) => (
-          <button key={k} onClick={() => setFilter(k)} style={{ padding: '6px 12px', borderRadius: 99, fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', border: `1px solid ${filter === k ? BRAND.primary : BRAND.line}`, background: filter === k ? BRAND.soft : '#fff', color: filter === k ? BRAND.primaryDark : BRAND.muted }}>{l}</button>
+        {(view === 'cards' ? [['all', 'Todos'], ['review', 'Para conferir'], ['ok', 'Corrigidos'], ['missing', 'Sem cartão']]
+          : view === 'presenca' ? [['all', 'Todos'], ['missing', 'Sem cartão'], ['absent', 'Faltaram']]
+          : [['all', 'Todos'], ['noessay', 'Sem redação'], ['togradeessay', 'A corrigir'], ['gradedessay', 'Corrigidas']]).map(([k, l]) => (
+          <button key={k} onClick={() => setFilter(k as typeof filter)} style={{ padding: '6px 12px', borderRadius: 99, fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', border: `1px solid ${filter === k ? BRAND.primary : BRAND.line}`, background: filter === k ? BRAND.soft : '#fff', color: filter === k ? BRAND.primaryDark : BRAND.muted }}>{l}</button>
         ))}
         <select value={grade} onChange={e => setGrade(e.target.value)} style={{ border: `1px solid ${BRAND.line}`, borderRadius: 10, padding: '6px 10px', fontSize: 13, fontFamily: 'inherit' }}>
           <option value="">Todas as séries</option>{(contest.grades.length ? contest.grades : GRADES).map(g => <option key={g}>{g}</option>)}
@@ -222,34 +268,31 @@ export default function ConcursoCorrecao({ contest, subjects, questions, cands, 
       <div style={{ ...card, padding: 0, overflow: 'hidden' }}>
         {rows.length === 0 && <div style={{ padding: 16, fontSize: 14, color: BRAND.muted }}>Nada nesta lista.</div>}
         {rows.map((c, i) => {
-          const r = resOf(c.id)
+          const r = resOf(c.id), e = essayOf(c.id)
           return (
             <div key={c.id} style={{ display: 'flex', gap: 10, padding: '10px 14px', alignItems: 'center', borderTop: i ? `1px solid ${BRAND.line}` : 0, flexWrap: 'wrap' }}>
               <div style={{ width: 48, fontWeight: 800, color: BRAND.primaryDark }}>{c.number}</div>
               <div style={{ flex: 1, minWidth: 160 }}><div style={{ fontWeight: 700, color: BRAND.ink, fontSize: 14.5 }}>{candName(c)}</div><div style={{ fontSize: 12.5, color: BRAND.muted }}>{c.grade}</div></div>
-              {r ? (
+              {view === 'cards' && (r ? (
                 <>
                   <div style={{ fontWeight: 800, color: BRAND.ink, minWidth: 64 }}>{r.score}/{r.total}</div>
                   {r.status === 'review' ? <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center', fontSize: 12, fontWeight: 700, color: '#B45309', background: '#FEF3C7', padding: '3px 9px', borderRadius: 99 }}><AlertTriangle size={13} /> Conferir ({r.flags.length})</span>
                     : <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center', fontSize: 12, fontWeight: 700, color: '#047857', background: '#D1FAE5', padding: '3px 9px', borderRadius: 99 }}><CheckCircle2 size={13} /> {r.status === 'manual' ? 'Digitado' : 'Corrigido'}</span>}
                   <button style={{ ...btn(), padding: '6px 10px', fontSize: 12.5 }} onClick={() => setEditing(c)}>{r.status === 'review' ? 'Conferir' : 'Ver / corrigir'}</button>
                 </>
-              ) : absent.has(c.id) ? (
+              ) : <button style={{ ...btn(), padding: '6px 10px', fontSize: 12.5 }} onClick={() => setEditing(c)}><Keyboard size={14} /> Digitar respostas</button>)}
+              {view === 'presenca' && (
                 <>
-                  <span style={{ fontSize: 12, fontWeight: 800, color: '#B91C1C', background: '#FEE2E2', padding: '4px 10px', borderRadius: 99 }}>Faltou</span>
-                  <button style={{ ...btn(), padding: '6px 10px', fontSize: 12.5 }} onClick={() => setPresent([c.id], true)}>Desfazer</button>
-                  <button style={{ ...btn(), padding: '6px 10px', fontSize: 12.5 }} onClick={() => setEditing(c)}><Keyboard size={14} /> Digitar respostas</button>
-                </>
-              ) : (
-                <>
-                  <button style={{ ...btn(), padding: '6px 10px', fontSize: 12.5 }} onClick={() => setEditing(c)}><Keyboard size={14} /> Digitar respostas</button>
-                  <button style={{ ...btn(), padding: '6px 10px', fontSize: 12.5, color: '#B91C1C' }} onClick={() => setPresent([c.id], false)}>Faltou</button>
+                  {absent.has(c.id) ? <span style={{ fontSize: 12, fontWeight: 800, color: '#B91C1C', background: '#FEE2E2', padding: '4px 10px', borderRadius: 99 }}>Faltou</span>
+                    : r ? <span style={{ fontSize: 12, fontWeight: 800, color: '#047857', background: '#D1FAE5', padding: '4px 10px', borderRadius: 99 }}>Veio</span>
+                    : <span style={{ fontSize: 12, fontWeight: 800, color: '#64748B', background: '#F1F5F9', padding: '4px 10px', borderRadius: 99 }}>Sem cartão</span>}
+                  {absent.has(c.id) ? <button style={{ ...btn(), padding: '6px 10px', fontSize: 12.5 }} onClick={() => setPresent([c.id], true)}>Desfazer</button>
+                    : !r && <button style={{ ...btn(), padding: '6px 10px', fontSize: 12.5, color: '#B91C1C' }} onClick={() => setPresent([c.id], false)}>Marcar que faltou</button>}
                 </>
               )}
-              {!absent.has(c.id) && hasEssayFor(c) && (() => {
-                const e = essayOf(c.id)
-                const st = !e ? { t: 'Redação não recebida', fg: '#B91C1C', bg: '#FEE2E2' } : e.annulled ? { t: 'Redação zerada', fg: '#475569', bg: '#E2E8F0' } : e.total != null ? { t: `Redação ${e.total}/${e.max_total}`, fg: '#047857', bg: '#D1FAE5' } : { t: 'Redação: falta corrigir', fg: '#B45309', bg: '#FEF3C7' }
-                return <button disabled={!e} onClick={() => setViewEssay(c)} style={{ display: 'inline-flex', gap: 5, alignItems: 'center', fontSize: 12, fontWeight: 700, color: st.fg, background: st.bg, padding: '5px 10px', borderRadius: 99, border: 0, fontFamily: 'inherit', cursor: e ? 'pointer' : 'default' }}><FileText size={13} /> {st.t}</button>
+              {view === 'redacoes' && (() => {
+                const st = !e ? { t: 'Redação não recebida', fg: '#B91C1C', bg: '#FEE2E2' } : e.annulled ? { t: 'Redação zerada', fg: '#475569', bg: '#E2E8F0' } : e.total != null ? { t: `Redação ${e.total}/${e.max_total}`, fg: '#047857', bg: '#D1FAE5' } : { t: 'Falta corrigir', fg: '#B45309', bg: '#FEF3C7' }
+                return <button disabled={!e} onClick={() => setViewEssay(c)} style={{ display: 'inline-flex', gap: 5, alignItems: 'center', fontSize: 12, fontWeight: 700, color: st.fg, background: st.bg, padding: '5px 10px', borderRadius: 99, border: 0, fontFamily: 'inherit', cursor: e ? 'pointer' : 'default' }}><FileText size={13} /> {st.t}{e ? ' · ver folha' : ''}</button>
               })()}
             </div>
           )
