@@ -42,12 +42,21 @@ serve(async (req) => {
   try {
     const authHeader = req.headers.get('Authorization') || ''
     if (!authHeader.startsWith('Bearer ')) return json(401, { error: 'Não autenticado' })
-    const userSb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!,
-      { global: { headers: { Authorization: authHeader } } })
-    const { data: u } = await userSb.auth.getUser()
-    if (!u?.user) return json(401, { error: 'Não autenticado' })
-    const { data: isAdmin } = await userSb.rpc('is_super_admin_user')
-    if (isAdmin !== true) return json(403, { error: 'Apenas Super Admin' })
+    // Agendamento diário (pg_cron) chama com a chave de serviço; a tela chama com o login do Super Admin.
+    // (verify_jwt já validou a assinatura; aqui só olhamos o papel do token)
+    let isCron = false
+    try {
+      const payload = JSON.parse(atob(authHeader.slice(7).split('.')[1].replace(/-/g, '+').replace(/_/g, '/')))
+      isCron = payload?.role === 'service_role'
+    } catch { /* token de usuário comum */ }
+    if (!isCron) {
+      const userSb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!,
+        { global: { headers: { Authorization: authHeader } } })
+      const { data: u } = await userSb.auth.getUser()
+      if (!u?.user) return json(401, { error: 'Não autenticado' })
+      const { data: isAdmin } = await userSb.rpc('is_super_admin_user')
+      if (isAdmin !== true) return json(403, { error: 'Apenas Super Admin' })
+    }
 
     const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
 
