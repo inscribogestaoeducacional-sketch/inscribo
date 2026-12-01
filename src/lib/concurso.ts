@@ -16,6 +16,7 @@ export type Contest = { id: string; institution_id: string; name: string; year: 
   public_slug: string | null; edital: string | null; location: string | null; registration_deadline: string | null; extra_fields: ExtraField[]; essay_prompt: string | null; exam_duration: string | null; print_color: string | null
   essay_by_grade: Record<string, { enabled: boolean; prompt: string; images?: string[] }>; form_config: { fields?: Record<string, { label?: string; required?: boolean; enabled?: boolean }> }
   email_auto_confirm: boolean; email_confirmation: { subject?: string; body?: string }
+  appeals_open?: boolean; appeals_deadline?: string | null
   result_visibility?: Partial<Record<'questions' | 'objective' | 'essay' | 'final' | 'position' | 'scholarship' | 'annulment' | 'card_scan' | 'essay_scan', boolean>>
   essay_rubric: { id: string; name: string; max: number }[]; essay_weight: number; scholarship_tiers: { label: string; percent: number }[]
   cover_instructions?: string | null; edital_path?: string | null; take_home: { message?: string; image?: string | null; qr_url?: string; qr_label?: string } | null }
@@ -143,3 +144,6 @@ export const NDA_PARAGRAPHS = [
 
 // Nome para mostrar nas listas: prova avulsa ainda sem cadastro aparece como "Prova avulsa nº 2001".
 export const candName = (c: { student_name: string; number: number; avulso?: boolean }) => c.student_name?.trim() || `Prova avulsa nº ${c.number}`
+
+export type Appeal = { id: string; candidate_id: string; kind: 'questao' | 'cartao' | 'redacao' | 'outro'; question_n: number | null; message: string; status: 'pending' | 'accepted' | 'rejected'; response: string | null; created_at: string; responded_at: string | null }
+export const APPEAL_KIND: Record<Appeal['kind'], string> = { questao: 'Questão', cartao: 'Cartão-resposta', redacao: 'Redação', outro: 'Outro assunto' }

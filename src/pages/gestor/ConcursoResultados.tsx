@@ -4,6 +4,7 @@ import QRCode from 'qrcode'
 import { Loader2 } from 'lucide-react'
 import { BRAND } from '../../lib/brand'
 import AnulacaoQuestoes from './ConcursoAnulacao'
+import Contestacoes from './ConcursoContestacoes'
 import { db, essayFor, finalScore, GRADES, type Candidate, type Contest, type Decision, type Essay, candName } from '../../lib/concurso'
 
 const card: React.CSSProperties = { background: '#fff', border: `1px solid ${BRAND.line}`, borderRadius: 16, padding: 16 }
@@ -160,6 +161,8 @@ export default function ConcursoResultados({ contest, cands, onChanged }: { cont
       <VisibilidadePais contest={contest} onChanged={onChanged} flash={flash} />
 
       <AnulacaoQuestoes contest={contest} onChanged={onChanged} flash={flash} />
+
+      <Contestacoes contest={contest} cands={cands} onChanged={onChanged} flash={flash} />
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(130px,1fr))', gap: 10 }}>
         {([['Inscritos', cands.length], ['Com nota', rows.filter(r => r.final != null).length], ['Sem nota', missing], ['Redação por corrigir', essayPending], ['Sem decisão', undecided]] as [string, number][]).map(([l, v]) => (
