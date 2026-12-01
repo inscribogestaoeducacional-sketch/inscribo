@@ -10,6 +10,7 @@ import { buildSendComponents } from '../../lib/whatsappTemplate'
 import { COLLECTION_TEMPLATES, collectionTemplateAsGraphLike, type CollectionTemplateKey } from '../../lib/collectionTemplates'
 import SuperAdminLayout from './SuperAdminLayout'
 import FinanceiroGeral, { EDU_COMPANY_ID } from './FinanceiroGeral'
+import FinanceiroPills from './FinanceiroPills'
 import {
   ComposedChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
   PieChart, Pie, Cell,
@@ -1616,7 +1617,7 @@ export default function AdminFinancial() {
           {!showCustomPeriod ? (
             <div className="flex items-center gap-2">
               <button onClick={() => shiftMonth(-1)} className="p-1 rounded-lg hover:bg-gray-100 text-gray-500"><ChevronLeft className="w-4 h-4" /></button>
-              <span className="text-sm font-semibold text-gray-800 capitalize min-w-[140px] text-center">{periodLabel}</span>
+              <span className="text-sm font-semibold text-gray-800 min-w-[140px] text-center">{periodLabel.charAt(0).toUpperCase() + periodLabel.slice(1)}</span>
               <button onClick={() => shiftMonth(1)} className="p-1 rounded-lg hover:bg-gray-100 text-gray-500"><ChevronRight className="w-4 h-4" /></button>
             </div>
           ) : (
@@ -1637,24 +1638,15 @@ export default function AdminFinancial() {
         </div>
 
         {/* Tabs */}
-        <div className="aion-hscroll flex border-b border-gray-200 overflow-x-auto">
-          {[
-            { id: 'geral'       as Tab, label: 'Financeiro geral' },
-            { id: 'overview'    as Tab, label: 'Visão Geral (Edu)' },
-            { id: 'revenue'     as Tab, label: `Receitas (${revenueRows.length})` },
-            { id: 'costs'       as Tab, label: `Custos (${costRows.length})` },
-            { id: 'commissions' as Tab, label: `Comissões (${commissionsInPeriod.length})` },
-            { id: 'overdue'     as Tab, label: `Inadimplência${overdueGroups.length > 0 ? ` (${overdueGroups.length})` : ''}`, alert: overdueGroups.length > 0 },
-            { id: 'invoices'    as Tab, label: `Nota Fiscal${nfPending.length > 0 ? ` (${nfPending.length})` : ''}`, alert: nfLateCount > 0 },
-          ].map(t => (
-            <button key={t.id} onClick={() => setTab(t.id)}
-              className={`flex items-center gap-2 px-5 py-3 text-sm font-semibold border-b-2 transition-colors whitespace-nowrap
-                ${tab === t.id ? 'border-cyan-500 text-cyan-600' : 'border-transparent text-gray-400 hover:text-gray-600'}`}>
-              {t.label}
-              {(t as any).alert && <span className="w-2 h-2 rounded-full bg-red-500" />}
-            </button>
-          ))}
-        </div>
+        <FinanceiroPills value={tab} onChange={id => setTab(id as Tab)} tabs={[
+          { id: 'geral', label: 'Financeiro geral' },
+          { id: 'overview', label: 'Visão Geral (Edu)' },
+          { id: 'revenue', label: `Receitas (${revenueRows.length})` },
+          { id: 'costs', label: `Custos (${costRows.length})` },
+          { id: 'commissions', label: `Comissões (${commissionsInPeriod.length})` },
+          { id: 'overdue', label: `Inadimplência${overdueGroups.length > 0 ? ` (${overdueGroups.length})` : ''}`, alert: overdueGroups.length > 0 },
+          { id: 'invoices', label: `Nota Fiscal${nfPending.length > 0 ? ` (${nfPending.length})` : ''}`, alert: nfLateCount > 0 },
+        ]} />
 
         {/* ══════════════════════════ TAB: Financeiro geral ══════════════════════════ */}
         {tab === 'geral' && (
@@ -1674,7 +1666,7 @@ export default function AdminFinancial() {
             {/* Texto dinâmico */}
             <div className="rounded-2xl p-6" style={{ background: '#F0FDFB', border: '1px solid #D1FAE5' }}>
               <p className="text-sm text-gray-700 leading-relaxed">
-                Em <strong className="capitalize">{periodLabel}</strong>, a Áion faturou <strong>{fmtBRL(receitaPeriodo)}</strong>,
+                Em <strong>{periodLabel}</strong>, a Áion faturou <strong>{fmtBRL(receitaPeriodo)}</strong>,
                 {' '}teve custos de <strong>{fmtBRL(custosPeriodo)}</strong> (incluindo {fmtBRL(commissionsTotal)} em comissões),
                 {' '}resultando em margem de <strong>{margemPeriodo}%</strong>. O saldo em caixa acumulado é{' '}
                 <strong className={saldoCaixa >= 0 ? 'text-green-700' : 'text-red-700'}>{fmtBRL(saldoCaixa)}</strong>.
@@ -1735,7 +1727,7 @@ export default function AdminFinancial() {
             {/* Composição de custos do período */}
             <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-6">
               <h2 className="font-bold text-gray-900 mb-1">Composição de custos</h2>
-              <p className="text-xs text-gray-400 mb-5 capitalize">{periodLabel}</p>
+              <p className="text-xs text-gray-400 mb-5">{periodLabel}</p>
               {loading ? <div className="h-64 bg-gray-50 rounded-xl animate-pulse" />
                 : costComposition.length === 0 ? (
                   <div className="py-12 text-center text-gray-400 text-sm">Nenhum custo no período selecionado</div>
