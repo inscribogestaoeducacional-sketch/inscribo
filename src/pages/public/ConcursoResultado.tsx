@@ -23,9 +23,26 @@ export default function ConcursoResultado() {
   const [res, setRes] = useState<Res | null>(null)
   const [view, setView] = useState<'questoes' | 'espelho'>('questoes')
   const [media, setMedia] = useState<Record<string, string>>({})
+  type AppealItem = { id: string; kind: string; question_n: number | null; message: string; status: 'pending' | 'accepted' | 'rejected'; response: string | null; created_at: string }
+  const [appeals, setAppeals] = useState<{ open: boolean; deadline: string | null; items: AppealItem[] } | null>(null)
+  const [ap, setAp] = useState<{ open: boolean; kind: string; q: string; text: string; busy: boolean; err: string }>({ open: false, kind: '', q: '', text: '', busy: false, err: '' })
   const [scans, setScans] = useState<{ card: string | null; essay: string | null }>({ card: null, essay: null })
   useEffect(() => { (supabase as any).rpc('contest_public_get', { p_slug: slug }).then(({ data }: any) => setInfo(data ?? null)) }, [slug])
 
+  const loadAppeals = async (n: number, iso: string) => {
+    const { data } = await (supabase as any).rpc('contest_public_appeals', { p_slug: slug, p_number: n, p_birth: iso })
+    if (data?.ok) setAppeals({ open: !!data.open, deadline: data.deadline ?? null, items: data.items ?? [] })
+  }
+  const sendAppeal = async () => {
+    const m = birth.match(/^(\d{2})\/(\d{2})\/(\d{4})$/); if (!m) return
+    if (!ap.kind) return setAp({ ...ap, err: 'Escolha o que deseja contestar.' })
+    if (ap.kind === 'questao' && !ap.q) return setAp({ ...ap, err: 'Escolha a questão.' })
+    setAp({ ...ap, busy: true, err: '' })
+    const iso = `${m[3]}-${m[2]}-${m[1]}`
+    const { data } = await (supabase as any).rpc('contest_public_appeal_create', { p_slug: slug, p_number: Number(number), p_birth: iso, p_kind: ap.kind, p_question: ap.kind === 'questao' ? Number(ap.q) : null, p_message: ap.text })
+    if (data?.ok) { setAp({ open: false, kind: '', q: '', text: '', busy: false, err: '' }); loadAppeals(Number(number), iso) }
+    else setAp({ ...ap, busy: false, err: data?.error ?? 'Não foi possível enviar agora. Tente de novo.' })
+  }
   const color = info?.primary_color || '#05907B'
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -35,6 +52,7 @@ export default function ConcursoResultado() {
     const { data } = await (supabase as any).rpc('contest_public_result', { p_slug: slug, p_number: Number(number), p_birth: `${m[3]}-${m[2]}-${m[1]}` })
     setBusy(false); setRes(data ?? { ok: false, error: 'Não foi possível consultar agora. Tente de novo.' })
     if (data?.ok) {
+      setAppeals(null); loadAppeals(Number(number), `${m[3]}-${m[2]}-${m[1]}`)
       setScans({ card: null, essay: null })
       ;(supabase as any).functions.invoke('contest-result-media', { body: { slug, number: Number(number), birth: `${m[3]}-${m[2]}-${m[1]}` } }).then(({ data: md }: any) => { setMedia(md?.urls ?? {}); setScans({ card: md?.card ?? null, essay: md?.essay ?? null }) }).catch(() => {})
     }
@@ -143,6 +161,55 @@ export default function ConcursoResultado() {
               <div style={{ marginTop: 16, display: 'grid', gap: 14 }}>
                 {scans.card && <div><div style={{ fontWeight: 800, fontSize: 15, marginBottom: 6 }}>Seu cartão-resposta</div><div style={{ fontSize: 12.5, color: '#64748B', marginBottom: 6 }}>Foto da folha que o aluno entregou. Toque para ampliar.</div><a href={scans.card} target="_blank" rel="noreferrer"><img src={scans.card} alt="Cartão-resposta do aluno" style={{ width: '100%', borderRadius: 12, border: '1px solid #E2E8F0' }} /></a></div>}
                 {scans.essay && <div><div style={{ fontWeight: 800, fontSize: 15, marginBottom: 6 }}>Sua redação</div><div style={{ fontSize: 12.5, color: '#64748B', marginBottom: 6 }}>Foto da folha de redação do aluno. Toque para ampliar.</div><a href={scans.essay} target="_blank" rel="noreferrer"><img src={scans.essay} alt="Redação do aluno" style={{ width: '100%', borderRadius: 12, border: '1px solid #E2E8F0' }} /></a></div>}
+              </div>
+            )}
+            {appeals && (appeals.open || appeals.items.length > 0) && (
+              <div style={{ marginTop: 18, borderTop: '1px solid #E2E8F0', paddingTop: 16 }}>
+                <div style={{ fontWeight: 800, fontSize: 16 }}>Contestação</div>
+                <div style={{ fontSize: 13.5, color: '#64748B', margin: '2px 0 10px' }}>Viu algo errado em uma questão, no cartão ou na redação? Conte para a coordenação e você recebe a resposta aqui mesmo.{appeals.open && appeals.deadline ? ` Prazo até ${new Date(appeals.deadline).toLocaleDateString('pt-BR')}.` : ''}</div>
+                {appeals.items.map(it => {
+                  const st = it.status === 'accepted' ? { t: 'Aceita', bg: '#D1FAE5', fg: '#047857' } : it.status === 'rejected' ? { t: 'Não aceita', bg: '#FEE2E2', fg: '#B91C1C' } : { t: 'Em análise', bg: '#FEF3C7', fg: '#B45309' }
+                  return (
+                    <div key={it.id} style={{ border: '1px solid #E2E8F0', borderRadius: 12, padding: '10px 12px', marginBottom: 8 }}>
+                      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                        <b style={{ fontSize: 14.5 }}>{it.kind === 'questao' ? `Questão ${it.question_n}` : it.kind === 'cartao' ? 'Cartão-resposta' : it.kind === 'redacao' ? 'Redação' : 'Outro assunto'}</b>
+                        <span style={{ marginLeft: 'auto', background: st.bg, color: st.fg, borderRadius: 99, padding: '2px 9px', fontSize: 12.5, fontWeight: 800 }}>{st.t}</span>
+                      </div>
+                      <div style={{ fontSize: 14, marginTop: 6, whiteSpace: 'pre-wrap' }}>{it.message}</div>
+                      {it.response && <div style={{ marginTop: 8, background: '#F1F5F9', borderRadius: 10, padding: '9px 11px', fontSize: 14 }}><b style={{ display: 'block', fontSize: 12.5, color: '#475569', marginBottom: 2 }}>Resposta da coordenação</b><span style={{ whiteSpace: 'pre-wrap' }}>{it.response}</span></div>}
+                    </div>
+                  )
+                })}
+                {appeals.open && !ap.open && <button onClick={() => setAp({ ...ap, open: true })} style={{ background: color, color: '#fff', border: 0, borderRadius: 12, padding: '12px 14px', fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit', width: '100%', fontSize: 15 }}>Fazer uma contestação</button>}
+                {appeals.open && ap.open && (
+                  <div style={{ border: `1px solid ${color}`, borderRadius: 12, padding: 12, display: 'grid', gap: 10 }}>
+                    <label style={{ fontSize: 13, fontWeight: 700, color: '#475569' }}>O que você quer contestar?
+                      <select value={ap.kind} onChange={e => setAp({ ...ap, kind: e.target.value, q: '', err: '' })} style={{ ...input, marginTop: 6 }}>
+                        <option value="">Escolha…</option>
+                        {!!res.questions?.length && <option value="questao">Uma questão</option>}
+                        <option value="cartao">Cartão-resposta</option>
+                        {res.has_essay && <option value="redacao">Redação</option>}
+                        <option value="outro">Outro assunto</option>
+                      </select>
+                    </label>
+                    {ap.kind === 'questao' && (
+                      <label style={{ fontSize: 13, fontWeight: 700, color: '#475569' }}>Qual questão?
+                        <select value={ap.q} onChange={e => setAp({ ...ap, q: e.target.value, err: '' })} style={{ ...input, marginTop: 6 }}>
+                          <option value="">Escolha…</option>
+                          {res.questions?.map(q => <option key={q.n} value={q.n}>Questão {q.n}{q.subject ? ` · ${q.subject}` : ''}</option>)}
+                        </select>
+                      </label>
+                    )}
+                    <label style={{ fontSize: 13, fontWeight: 700, color: '#475569' }}>Explique o motivo
+                      <textarea value={ap.text} maxLength={1500} rows={5} onChange={e => setAp({ ...ap, text: e.target.value, err: '' })} placeholder="Ex.: acredito que a alternativa B também está correta porque…" style={{ ...input, marginTop: 6, resize: 'vertical' }} />
+                    </label>
+                    {ap.err && <div role="alert" style={{ color: '#B91C1C', background: '#FEF2F2', borderRadius: 10, padding: '9px 11px', fontSize: 14 }}>{ap.err}</div>}
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <button disabled={ap.busy} onClick={sendAppeal} style={{ flex: 1, background: color, color: '#fff', border: 0, borderRadius: 12, padding: '12px', fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit', fontSize: 15 }}>{ap.busy ? 'Enviando…' : 'Enviar contestação'}</button>
+                      <button onClick={() => setAp({ open: false, kind: '', q: '', text: '', busy: false, err: '' })} style={{ border: '1px solid #D5DCE6', background: '#fff', color: '#1A2B4A', borderRadius: 12, padding: '12px 14px', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>Cancelar</button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
             <div style={{ fontSize: 12.5, color: '#64748B', marginTop: 14 }}>Dúvidas sobre o resultado e a matrícula: fale com a secretaria da escola.</div>
