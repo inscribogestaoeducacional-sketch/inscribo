@@ -166,7 +166,7 @@ export default function Concurso() {
           {tab === 'mail' && <ConcursoEmails key={contest.id} contest={contest} cands={cands} onChanged={() => { loadAll(); loadContest() }} />}
           {tab === 'prova' && <ConcursoProva contest={contest} subjects={subjects} quotas={quotas} questions={questions} cands={cands} onChanged={loadContest} onGoSalas={() => setTab('salas')} />}
           {tab === 'salas' && <ConcursoSalas key={contest.id} contest={contest} cands={cands} onChanged={loadContest} onGoProva={() => setTab('prova')} onGoFormato={() => { setTab('fmt'); setTimeout(() => document.getElementById('instrucoes-capa')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 300) }} />}
-          {tab === 'corr' && <ConcursoCorrecao contest={contest} subjects={subjects} questions={questions} cands={cands} />}
+          {tab === 'corr' && <ConcursoCorrecao contest={contest} subjects={subjects} questions={questions} cands={cands} onChanged={loadAll} />}
           {tab === 'res' && <ConcursoResultados key={contest.id} contest={contest} cands={cands} onChanged={() => { loadAll(); loadContest() }} />}
           {tab === 'prof' && <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}><RedacaoStatus contest={contest} cands={cands} /><Professors instId={instId} contest={contest} subjects={subjects} teachers={teachers} quotas={quotas} questions={questions} flash={flash} onChanged={() => { loadAll(); loadContest() }} /></div>}
           {tab === 'quest' && <Review contest={contest} subjects={subjects} teachers={teachers} questions={questions} flash={flash} onChanged={loadContest} />}

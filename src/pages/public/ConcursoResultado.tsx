@@ -10,7 +10,7 @@ const ST: Record<string, { t: string; bg: string; fg: string }> = {
 }
 
 type Info = { name: string; year: number; school_name: string; logo_url: string | null; primary_color: string | null }
-type Res = { ok: boolean; error?: string; not_released?: boolean; student_name?: string; grade?: string; number?: number; contest?: string; hits?: number; total?: number; objective?: number | null; essay?: number | null; has_essay?: boolean; final?: number | null; decision?: string | null; scholarship_pct?: number | null; stage?: number; position?: number | null; position_of?: number | null; questions?: Q[]; corrected?: boolean; vis?: { questions?: boolean; objective?: boolean; essay?: boolean; final?: boolean; position?: boolean; scholarship?: boolean } }
+type Res = { ok: boolean; error?: string; not_released?: boolean; student_name?: string; grade?: string; number?: number; contest?: string; hits?: number; total?: number; objective?: number | null; essay?: number | null; has_essay?: boolean; final?: number | null; decision?: string | null; scholarship_pct?: number | null; stage?: number; position?: number | null; position_of?: number | null; questions?: Q[]; corrected?: boolean; absent?: boolean; vis?: { questions?: boolean; objective?: boolean; essay?: boolean; final?: boolean; position?: boolean; scholarship?: boolean } }
 type Q = { n: number; subject: string | null; mine: string | null; correct: string; status: 'hit' | 'miss' | 'blank' | 'annulled'; mode?: string | null; statement: string; images: string[]; alternatives: string[] }
 const maskDate = (v: string) => { const d = v.replace(/\D/g, '').slice(0, 8); return d.length <= 2 ? d : d.length <= 4 ? `${d.slice(0, 2)}/${d.slice(2)}` : `${d.slice(0, 2)}/${d.slice(2, 4)}/${d.slice(4)}` }
 
@@ -63,7 +63,7 @@ export default function ConcursoResultado() {
   if (info === null) return <div style={{ padding: 40, textAlign: 'center', fontFamily: 'system-ui', color: '#475569' }}>Concurso não encontrado.</div>
 
   const stage = res?.stage ?? 3
-  const dec = res?.ok && stage >= 3 && res.vis?.scholarship !== false ? (res.decision ?? 'pending') : null
+  const dec = res?.ok && !res.absent && stage >= 3 && res.vis?.scholarship !== false ? (res.decision ?? 'pending') : null
   const banner = dec === 'granted' ? { bg: '#D1FAE5', fg: '#047857', t: `Parabéns! Bolsa de ${res!.scholarship_pct}%` }
     : dec === 'waitlist' ? { bg: '#FEF3C7', fg: '#B45309', t: 'Lista de espera' }
     : dec === 'denied' ? { bg: '#F1F5F9', fg: '#475569', t: 'Sem bolsa neste concurso' }
@@ -101,6 +101,7 @@ export default function ConcursoResultado() {
               const showEssay = stage >= 2 && !!res.has_essay
               const showFinal = stage >= 2 && res.final != null && !(res.has_essay && res.essay == null)
               const n = (showObj ? 1 : 0) + (showEssay ? 1 : 0) + (showFinal ? 1 : 0)
+              if (res.absent) return <div style={{ marginTop: 14, background: '#F1F5F9', borderRadius: 12, padding: '14px 16px', fontSize: 15, color: '#334155' }}><b style={{ display: 'block', fontSize: 16, color: '#0F172A', marginBottom: 2 }}>Não compareceu à prova</b>Este aluno não fez a prova do concurso, por isso não há nota nem colocação. Em caso de dúvida, fale com a secretaria da escola.</div>
               if (res.corrected === false || (res.corrected === undefined && res.objective == null)) return <div style={{ marginTop: 14, fontSize: 14, color: '#64748B' }}>A prova deste aluno ainda não foi corrigida. Procure a secretaria da escola.</div>
               if (!n) return null
               return (
@@ -111,7 +112,7 @@ export default function ConcursoResultado() {
                 </div>
               )
             })()}
-            {stage < 3 && <div style={{ marginTop: 12, fontSize: 13, color: '#3730A3', background: '#E0E7FF', borderRadius: 10, padding: '9px 12px' }}>{stage < 2 ? 'A nota da redação, a nota final, a colocação e a bolsa serão liberadas em breve.' : 'A colocação e a decisão da bolsa serão liberadas em breve.'}</div>}
+            {stage < 3 && !res.absent && <div style={{ marginTop: 12, fontSize: 13, color: '#3730A3', background: '#E0E7FF', borderRadius: 10, padding: '9px 12px' }}>{stage < 2 ? 'A nota da redação, a nota final, a colocação e a bolsa serão liberadas em breve.' : 'A colocação e a decisão da bolsa serão liberadas em breve.'}</div>}
             {!!res.questions?.length && (
               <div style={{ marginTop: 16 }}>
                 <div style={{ display: 'flex', gap: 6, marginBottom: 12 }}>
@@ -163,7 +164,7 @@ export default function ConcursoResultado() {
                 {scans.essay && <div><div style={{ fontWeight: 800, fontSize: 15, marginBottom: 6 }}>Sua redação</div><div style={{ fontSize: 12.5, color: '#64748B', marginBottom: 6 }}>Foto da folha de redação do aluno. Toque para ampliar.</div><a href={scans.essay} target="_blank" rel="noreferrer"><img src={scans.essay} alt="Redação do aluno" style={{ width: '100%', borderRadius: 12, border: '1px solid #E2E8F0' }} /></a></div>}
               </div>
             )}
-            {appeals && (appeals.open || appeals.items.length > 0) && (
+            {appeals && !res.absent && (appeals.open || appeals.items.length > 0) && (
               <div style={{ marginTop: 18, borderTop: '1px solid #E2E8F0', paddingTop: 16 }}>
                 <div style={{ fontWeight: 800, fontSize: 16 }}>Contestação</div>
                 <div style={{ fontSize: 13.5, color: '#64748B', margin: '2px 0 10px' }}>Viu algo errado em uma questão, no cartão ou na redação? Conte para a coordenação e você recebe a resposta aqui mesmo.{appeals.open && appeals.deadline ? ` Prazo até ${new Date(appeals.deadline).toLocaleDateString('pt-BR')}.` : ''}</div>
