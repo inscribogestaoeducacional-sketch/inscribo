@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Loader2, Plus, Trash2, Printer } from 'lucide-react'
 import { BRAND } from '../../lib/brand'
-import { db, GRADES, fmtDate, type Candidate, type Contest, type Room, candName } from '../../lib/concurso'
+import { db, GRADES, fmtDate, isAbsent, type Candidate, type Contest, type Room, candName } from '../../lib/concurso'
 import { versionFor } from '../../lib/concursoProva'
 
 const card: React.CSSProperties = { background: '#fff', border: `1px solid ${BRAND.line}`, borderRadius: 16, padding: 16 }
@@ -35,7 +35,7 @@ export default function ConcursoSalas({ contest, cands, onChanged, onGoProva, on
 
   const inRoom = (r: Room) => cands.filter(c => c.room_id === r.id).sort(byNumber)
   const noRoom = cands.filter(c => !c.room_id || !rooms.some(r => r.id === c.room_id))
-  const absent = cands.filter(c => c.present === false).length
+  const absent = cands.filter(c => isAbsent(c)).length
 
   const addRoom = async () => {
     const n = name.trim() || `Sala ${rooms.length + 1}`

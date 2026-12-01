@@ -1006,6 +1006,18 @@ function Candidates({ contest, cands, onChanged }: { contest: Contest; cands: Ca
   const [editing, setEditing] = useState<Candidate | null>(null)
   const [grade, setGrade] = useState('')
   const [q, setQ] = useState('')
+  const [showAv, setShowAv] = useState(false)
+  const [dupMsg, setDupMsg] = useState('')
+  const byId = new Map(cands.map(c => [c.id, c]))
+  // mesmo CPF em mais de uma inscrição = possível duplicata (o menor número é tratado como o original)
+  const sameCpf = (c: Candidate) => c.student_cpf ? cands.filter(o => o.student_cpf === c.student_cpf && o.id !== c.id && !o.duplicate_of) : []
+  const setDuplicate = async (c: Candidate, of: Candidate | null) => {
+    const { error } = await db.from('contest_candidates').update({ duplicate_of: of ? of.id : null }).eq('id', c.id)
+    setDupMsg(error ? 'Não foi possível salvar: ' + error.message : of ? `Nº ${c.number} marcada como repetida do nº ${of.number}. Fica fora do ranking, da redação e das bolsas.` : `Nº ${c.number} voltou a valer como inscrição.`)
+    if (!error) onChanged()
+  }
+  const avN = cands.filter(c => c.avulso).length
+  const dupN = cands.filter(c => c.duplicate_of).length
   const list = cands.filter(c => (!grade || c.grade === grade) && (!q || (c.student_name + c.responsible_name + c.number).toLowerCase().includes(q.toLowerCase())))
   const exportCsv = () => {
     const rows = [['Inscrição', 'Aluno', 'Série', 'Responsável', 'WhatsApp', 'E-mail', 'Escola de origem'], ...list.map(c => [c.number, c.student_name, c.grade, c.responsible_name, c.phone, c.email ?? '', c.origin_school ?? ''])]
@@ -1020,7 +1032,12 @@ function Candidates({ contest, cands, onChanged }: { contest: Contest; cands: Ca
           <div key={g} style={card}><div style={{ fontSize: 12.5, color: BRAND.muted, fontWeight: 700 }}>{g}</div><div style={{ fontSize: 26, fontWeight: 800, color: BRAND.ink }}>{cands.filter(c => c.grade === g).length}</div></div>
         ))}
       </div>
-      <ProvasAvulsas contest={contest} cands={cands} onChanged={onChanged} onEdit={setEditing} />
+      <button style={{ ...btn(), justifyContent: 'space-between', width: '100%' }} onClick={() => setShowAv(v => !v)} aria-expanded={showAv}>
+        <span>Provas avulsas{avN ? ` (${avN})` : ''}</span><span style={{ fontSize: 12.5, color: BRAND.muted }}>{showAv ? 'Recolher' : 'Abrir'}</span>
+      </button>
+      {showAv && <ProvasAvulsas contest={contest} cands={cands} onChanged={onChanged} onEdit={setEditing} />}
+      {dupMsg && <div role="status" style={{ fontSize: 13.5, fontWeight: 700, color: dupMsg.startsWith('Não') ? '#B91C1C' : '#047857' }}>{dupMsg}</div>}
+      {dupN > 0 && <div style={{ fontSize: 13, color: BRAND.muted }}>{dupN} inscrição(ões) repetida(s) — não entram no ranking, na redação nem nas bolsas.</div>}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         <input style={{ ...input, flex: 1, minWidth: 160 }} placeholder="Buscar por nome ou número" value={q} onChange={e => setQ(e.target.value)} />
         <select style={{ ...input, width: 'auto' }} value={grade} onChange={e => setGrade(e.target.value)}><option value="">Todas as séries</option>{(contest.grades.length ? contest.grades : GRADES).map(g => <option key={g}>{g}</option>)}</select>
@@ -1029,10 +1046,14 @@ function Candidates({ contest, cands, onChanged }: { contest: Contest; cands: Ca
       <div style={{ ...card, padding: 0, overflow: 'hidden' }}>
         {list.length === 0 && <div style={{ padding: 16, fontSize: 14, color: BRAND.muted }}>Nenhum inscrito ainda.</div>}
         {list.map((c, i) => (
-          <div key={c.id} style={{ display: 'flex', gap: 12, padding: '11px 14px', alignItems: 'center', borderTop: i ? `1px solid ${BRAND.line}` : 0 }}>
+          <div key={c.id} style={{ display: 'flex', gap: '8px 12px', padding: '11px 14px', alignItems: 'center', flexWrap: 'wrap', borderTop: i ? `1px solid ${BRAND.line}` : 0 }}>
             <div style={{ width: 52, fontWeight: 800, color: BRAND.primaryDark }}>{c.number}</div>
-            <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontWeight: 700, color: BRAND.ink, fontSize: 14.5 }}>{c.student_name?.trim() || 'Prova avulsa · aguardando cadastro'}{c.avulso && <span style={{ marginLeft: 8, fontSize: 11, fontWeight: 800, background: BRAND.soft, color: BRAND.primaryDark, borderRadius: 99, padding: '2px 8px' }}>Avulsa</span>}</div><div style={{ fontSize: 12.5, color: BRAND.muted }}>{c.grade}{c.responsible_name ? ` · ${c.responsible_name}` : ''}{c.phone ? ` · ${c.phone}` : ''}</div></div>
+            <div style={{ flex: '1 1 150px', minWidth: 0 }}><div style={{ fontWeight: 700, color: BRAND.ink, fontSize: 14.5 }}>{c.student_name?.trim() || 'Prova avulsa · aguardando cadastro'}{c.avulso && <span style={{ marginLeft: 8, fontSize: 11, fontWeight: 800, background: BRAND.soft, color: BRAND.primaryDark, borderRadius: 99, padding: '2px 8px' }}>Avulsa</span>}{c.duplicate_of && <span style={{ marginLeft: 8, fontSize: 11, fontWeight: 800, background: '#FEE2E2', color: '#B91C1C', borderRadius: 99, padding: '2px 8px' }}>Repetida do nº {byId.get(c.duplicate_of)?.number ?? '?'}</span>}{!c.duplicate_of && sameCpf(c).length > 0 && <span style={{ marginLeft: 8, fontSize: 11, fontWeight: 800, background: '#FEF3C7', color: '#92400E', borderRadius: 99, padding: '2px 8px' }}>Mesmo CPF do nº {sameCpf(c).map(o => o.number).join(', ')}</span>}</div><div style={{ fontSize: 12.5, color: BRAND.muted }}>{c.grade}{c.responsible_name ? ` · ${c.responsible_name}` : ''}{c.phone ? ` · ${c.phone}` : ''}</div></div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginLeft: 'auto' }}>
+            {c.duplicate_of ? <button style={btn()} onClick={() => setDuplicate(c, null)}>Desfazer</button>
+              : sameCpf(c).length > 0 && <button style={{ ...btn(), color: '#B91C1C', border: '1px solid #FECACA' }} onClick={() => { const o = sameCpf(c).sort((a, b) => a.number - b.number)[0]; if (confirm(`Marcar a inscrição nº ${c.number} como repetida do nº ${o.number}?\n\nEla sai do ranking, da redação e das bolsas, e a família que consultar esse número será direcionada ao nº ${o.number}.`)) setDuplicate(c, o) }}>Marcar como repetida</button>}
             <button style={btn()} onClick={() => setEditing(c)}>Editar</button>
+            </div>
           </div>
         ))}
       </div>
