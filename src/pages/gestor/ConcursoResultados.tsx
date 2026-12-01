@@ -1,11 +1,11 @@
 // Aba "Resultados": ranking por série, decisão de bolsas pela coordenação, PDF e divulgação (com QR code).
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import QRCode from 'qrcode'
-import { Loader2 } from 'lucide-react'
 import { BRAND } from '../../lib/brand'
 import AnulacaoQuestoes from './ConcursoAnulacao'
 import Contestacoes from './ConcursoContestacoes'
-import { db, essayFor, finalScore, GRADES, type Candidate, type Contest, type Decision, type Essay, candName } from '../../lib/concurso'
+import PlanoBolsas from './ConcursoBolsas'
+import { db, essayFor, finalScore, GRADES, isAbsent, type Candidate, type Contest, type Decision, type Essay, candName } from '../../lib/concurso'
 
 const card: React.CSSProperties = { background: '#fff', border: `1px solid ${BRAND.line}`, borderRadius: 16, padding: 16 }
 const sel: React.CSSProperties = { border: `1px solid ${BRAND.line}`, borderRadius: 10, padding: '7px 9px', fontSize: 13.5, fontFamily: 'inherit', color: BRAND.ink, background: '#fff' }
@@ -28,7 +28,6 @@ export default function ConcursoResultados({ contest, cands, onChanged }: { cont
   const [qr, setQr] = useState('')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
-  const [bulk, setBulk] = useState<Record<string, number>>({})
   const [confirmPub, setConfirmPub] = useState<number | null>(null)
   const link = contest.public_slug ? `${window.location.origin}/bolsas/${contest.public_slug}/resultado` : ''
 
@@ -48,8 +47,9 @@ export default function ConcursoResultados({ contest, cands, onChanged }: { cont
   const rows = useMemo(() => {
     const all = cands.map(c => {
       const res = results.find(r => r.candidate_id === c.id)
-      const f = finalScore(contest, c.grade, res, essays.find(e => e.candidate_id === c.id))
-      return { c, ...f, hits: res ? `${res.score}/${res.total}` : null, dec: decs.find(d => d.candidate_id === c.id) }
+      const abs = isAbsent(c)
+      const f = abs ? { ...finalScore(contest, c.grade, null, null), pending: false } : finalScore(contest, c.grade, res, essays.find(e => e.candidate_id === c.id))
+      return { c, ...f, hits: !abs && res ? `${res.score}/${res.total}` : null, dec: decs.find(d => d.candidate_id === c.id) }
     })
     const out: ((typeof all)[number] & { pos: number | null })[] = []
     for (const g of contest.grades.length ? contest.grades : GRADES) {
@@ -62,7 +62,8 @@ export default function ConcursoResultados({ contest, cands, onChanged }: { cont
     return out
   }, [cands, results, essays, decs, contest])
   const shown = rows.filter(r => !grade || r.c.grade === grade)
-  const missing = rows.filter(r => r.final == null).length
+  const absentN = rows.filter(r => isAbsent(r.c)).length
+  const missing = rows.filter(r => r.final == null && !isAbsent(r.c)).length
   const essayPending = rows.filter(r => r.pending).length
   const undecided = rows.filter(r => r.final != null && (!r.dec || r.dec.status === 'pending')).length
   const published = contest.status === 'published'
@@ -72,19 +73,6 @@ export default function ConcursoResultados({ contest, cands, onChanged }: { cont
     const row = value.startsWith('p:') ? { ...base, status: 'granted', scholarship_pct: Number(value.slice(2)) } : { ...base, status: value, scholarship_pct: null }
     const { error } = await db.from('contest_decisions').upsert(row, { onConflict: 'contest_id,candidate_id' })
     if (error) flash('Não foi possível salvar: ' + error.message); else { flash('Decisão salva.'); load() }
-  }
-  const applyBulk = async () => {
-    if (!grade) return flash('Escolha uma série para aplicar as bolsas por posição.')
-    const ranked = shown.filter(r => r.pos != null)
-    const upserts: any[] = []; let i = 0
-    for (const t of contest.scholarship_tiers) {
-      const n = bulk[t.label] ?? 0
-      for (let k = 0; k < n && i < ranked.length; k++, i++) upserts.push({ institution_id: contest.institution_id, contest_id: contest.id, candidate_id: ranked[i].c.id, status: 'granted', scholarship_pct: t.percent, decided_at: new Date().toISOString() })
-    }
-    if (!upserts.length) return flash('Informe quantas bolsas de cada faixa.')
-    setBusy(true)
-    const { error } = await db.from('contest_decisions').upsert(upserts, { onConflict: 'contest_id,candidate_id' })
-    setBusy(false); if (error) flash('Erro: ' + error.message); else { flash(`${upserts.length} bolsas aplicadas pela ordem do ranking. Você pode ajustar uma a uma.`); load() }
   }
   const stage = published ? Math.max(1, contest.release_stage ?? 0) : 0
   const setStage = async (n: number) => {
@@ -100,7 +88,7 @@ export default function ConcursoResultados({ contest, cands, onChanged }: { cont
       const list = rows.filter(r => r.c.grade === g && r.pos != null)
       if (!list.length) return ''
       const hasE = essayFor(contest, g).enabled
-      return `<h2>${esc(g)}</h2><table><thead><tr><th>Pos.</th><th>Insc.</th><th style="text-align:left">Aluno</th><th>Acertos</th><th>Objetiva</th>${hasE ? '<th>Redação</th>' : ''}<th>Nota final</th><th>Decisão</th></tr></thead><tbody>${list.map(r => `<tr><td>${r.pos}º</td><td>${r.c.number}</td><td style="text-align:left">${esc(candName(r.c))}</td><td>${r.hits ?? '-'}</td><td>${r.obj ?? '-'}</td>${hasE ? `<td>${r.essay ?? '-'}</td>` : ''}<td><b>${r.final}</b></td><td>${esc(decLabel(r.dec))}</td></tr>`).join('')}</tbody></table>${rows.filter(r => r.c.grade === g && r.pos == null).length ? `<div class="sub">Sem nota lançada: ${rows.filter(r => r.c.grade === g && r.pos == null).map(r => esc(candName(r.c)) + ' (' + r.c.number + ')').join(', ')}</div>` : ''}`
+      return `<h2>${esc(g)}</h2><table><thead><tr><th>Pos.</th><th>Insc.</th><th style="text-align:left">Aluno</th><th>Acertos</th><th>Objetiva</th>${hasE ? '<th>Redação</th>' : ''}<th>Nota final</th><th>Decisão</th></tr></thead><tbody>${list.map(r => `<tr><td>${r.pos}º</td><td>${r.c.number}</td><td style="text-align:left">${esc(candName(r.c))}</td><td>${r.hits ?? '-'}</td><td>${r.obj ?? '-'}</td>${hasE ? `<td>${r.essay ?? '-'}</td>` : ''}<td><b>${r.final}</b></td><td>${esc(decLabel(r.dec))}</td></tr>`).join('')}</tbody></table>${rows.filter(r => r.c.grade === g && r.pos == null && !isAbsent(r.c)).length ? `<div class="sub">Sem nota lançada: ${rows.filter(r => r.c.grade === g && r.pos == null && !isAbsent(r.c)).map(r => esc(candName(r.c)) + ' (' + r.c.number + ')').join(', ')}</div>` : ''}${rows.filter(r => r.c.grade === g && isAbsent(r.c)).length ? `<div class="sub">Faltaram: ${rows.filter(r => r.c.grade === g && isAbsent(r.c)).map(r => esc(candName(r.c)) + ' (' + r.c.number + ')').join(', ')}</div>` : ''}`
     }).join('')
     w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Ranking — ${esc(contest.name)}</title><style>@page{size:A4;margin:14mm}body{font-family:Arial,sans-serif;color:#000;font-size:11pt}h1{font-size:16pt;margin:0}h2{font-size:13pt;margin:16px 0 6px;border-bottom:2px solid ${esc(contest.print_color || BRAND.primary)};padding-bottom:3px}table{width:100%;border-collapse:collapse;font-size:10pt;break-inside:auto}th,td{border:1px solid #999;padding:3px 6px;text-align:center}th{background:#eee}tr{break-inside:avoid}.sub{color:#444;font-size:10pt;margin:2px 0 8px}</style></head><body><h1>${esc(school?.name ?? '')} — ${esc(contest.name)}</h1><div class="sub">Ranking por série · uso da coordenação${published ? '' : ' · resultado ainda não divulgado'}</div>${body || '<p>Sem notas lançadas.</p>'}<script>setTimeout(()=>window.print(),400)</script></body></html>`)
     w.document.close()
@@ -165,7 +153,7 @@ export default function ConcursoResultados({ contest, cands, onChanged }: { cont
       <Contestacoes contest={contest} cands={cands} onChanged={onChanged} flash={flash} />
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(130px,1fr))', gap: 10 }}>
-        {([['Inscritos', cands.length], ['Com nota', rows.filter(r => r.final != null).length], ['Sem nota', missing], ['Redação por corrigir', essayPending], ['Sem decisão', undecided]] as [string, number][]).map(([l, v]) => (
+        {([['Inscritos', cands.length], ['Faltaram', absentN], ['Com nota', rows.filter(r => r.final != null).length], ['Sem nota', missing], ['Redação por corrigir', essayPending], ['Sem decisão', undecided]] as [string, number][]).map(([l, v]) => (
           <div key={l} style={card}><div style={{ fontSize: 12.5, fontWeight: 700, color: BRAND.muted }}>{l}</div><div style={{ fontSize: 26, fontWeight: 800, color: BRAND.ink }}>{v}</div></div>
         ))}
       </div>
@@ -175,19 +163,7 @@ export default function ConcursoResultados({ contest, cands, onChanged }: { cont
         <button style={btn()} onClick={printRanking}>Imprimir lista (PDF)</button>
       </div>
 
-      {grade && (
-        <div style={card}>
-          <div style={{ fontWeight: 800, color: BRAND.ink }}>Aplicar bolsas pela posição ({grade})</div>
-          <div style={{ fontSize: 13, color: BRAND.muted, margin: '4px 0 10px' }}>Diga quantas bolsas de cada faixa. Elas são dadas do 1º lugar para baixo. Depois você ajusta caso a caso.</div>
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-            {contest.scholarship_tiers.map(t => (
-              <label key={t.label} style={{ fontSize: 13, fontWeight: 700, color: BRAND.ink, display: 'flex', gap: 6, alignItems: 'center' }}>Bolsa {t.label}
-                <input type="number" min={0} style={{ ...sel, width: 64 }} value={bulk[t.label] ?? ''} onChange={e => setBulk({ ...bulk, [t.label]: Math.max(0, Number(e.target.value) || 0) })} /></label>
-            ))}
-            <button style={btn(true)} disabled={busy} onClick={applyBulk}>{busy && <Loader2 size={15} className="animate-spin" />}Aplicar</button>
-          </div>
-        </div>
-      )}
+      <PlanoBolsas contest={contest} rows={rows} onChanged={onChanged} flash={flash} reload={load} />
 
       <div style={{ ...card, padding: 0, overflow: 'hidden' }}>
         {shown.length === 0 && <div style={{ padding: 16, fontSize: 14, color: BRAND.muted }}>Nenhum inscrito.</div>}
@@ -198,7 +174,7 @@ export default function ConcursoResultados({ contest, cands, onChanged }: { cont
               <div style={{ fontWeight: 700, color: BRAND.ink, fontSize: 14.5 }}>{candName(r.c)}</div>
               <div style={{ fontSize: 12.5, color: BRAND.muted }}>{r.c.number} · {r.c.grade}</div>
             </div>
-            <div style={{ fontSize: 12.5, color: BRAND.muted, minWidth: 190 }}>{r.c.present === false && <b style={{ color: '#B91C1C' }}>Faltou · </b>}{r.hits ? <b style={{ color: BRAND.ink }}>{r.hits} acertos</b> : 'Sem cartão lido'} · Objetiva {r.obj ?? '-'}{r.hasEssay ? ` · Redação ${r.essay ?? 'pendente'}` : ''}</div>
+            <div style={{ fontSize: 12.5, color: BRAND.muted, minWidth: 190 }}>{isAbsent(r.c) ? 'Não fez a prova' : <>{r.hits ? <b style={{ color: BRAND.ink }}>{r.hits} acertos</b> : 'Sem cartão lido'} · Objetiva {r.obj ?? '-'}{r.hasEssay ? ` · Redação ${r.essay ?? 'pendente'}` : ''}</>}</div>
             <div style={{ minWidth: 56, fontWeight: 800, fontSize: 16, color: BRAND.ink }}>{r.final ?? '-'}</div>
             {published && r.c.phone && <a style={{ ...btn(), textDecoration: 'none', padding: '7px 10px', fontSize: 12.5 }} target="_blank" rel="noreferrer" href={waLink(r.c.phone, `Olá, ${r.c.responsible_name}! O resultado do ${contest.name} já está disponível. Para ver o de ${r.c.student_name}, acesse ${link} e informe o número da inscrição (${r.c.number}) e a data de nascimento do aluno.`)}>WhatsApp</a>}
             <select style={sel} value={decKey(r.dec)} disabled={r.final == null} onChange={e => setDecision(r.c.id, e.target.value)} aria-label={`Decisão para ${r.c.student_name}`}>

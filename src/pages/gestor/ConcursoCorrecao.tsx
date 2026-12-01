@@ -21,13 +21,16 @@ function toJpeg(rect: { data: Uint8ClampedArray; w: number; h: number }): Promis
   return new Promise(r => small.toBlob(r, 'image/jpeg', 0.7))
 }
 
-export default function ConcursoCorrecao({ contest, subjects, questions, cands }: { contest: Contest; subjects: Subject[]; questions: Question[]; cands: Candidate[] }) {
+export default function ConcursoCorrecao({ contest, subjects, questions, cands, onChanged }: { contest: Contest; subjects: Subject[]; questions: Question[]; cands: Candidate[]; onChanged?: () => void }) {
+  const [absent, setAbsent] = useState<Set<string>>(() => new Set(cands.filter(c => c.present === false).map(c => c.id)))
+  useEffect(() => { setAbsent(new Set(cands.filter(c => c.present === false).map(c => c.id))) }, [cands])
+  const [confirmAbs, setConfirmAbs] = useState(false)
   const [versions, setVersions] = useState<ExamVersionRow[]>([])
   const [results, setResults] = useState<Result[]>([])
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState('')
   const [log, setLog] = useState<string[]>([])
-  const [filter, setFilter] = useState<'all' | 'review' | 'ok' | 'missing' | 'noessay' | 'togradeessay'>('all')
+  const [filter, setFilter] = useState<'all' | 'review' | 'ok' | 'missing' | 'absent' | 'noessay' | 'togradeessay'>('all')
   const [essays, setEssays] = useState<Essay[]>([])
   const [viewEssay, setViewEssay] = useState<Candidate | null>(null)
   const [grade, setGrade] = useState('')
@@ -132,12 +135,19 @@ export default function ConcursoCorrecao({ contest, subjects, questions, cands }
   const essayDone = (e?: Essay) => !!e && (e.total != null || e.annulled)
   const rows = cands.filter(c => (!grade || c.grade === grade) && (() => {
     const r = resOf(c.id)
-    if (filter === 'noessay') return hasEssayFor(c) && !essayOf(c.id)
-    if (filter === 'togradeessay') return hasEssayFor(c) && !!essayOf(c.id) && !essayDone(essayOf(c.id))
-    return filter === 'all' || (filter === 'missing' && !r) || (filter === 'review' && r?.status === 'review') || (filter === 'ok' && r && r.status !== 'review')
+    if (filter === 'absent') return absent.has(c.id)
+    if (filter === 'noessay') return !absent.has(c.id) && hasEssayFor(c) && !essayOf(c.id)
+    if (filter === 'togradeessay') return !absent.has(c.id) && hasEssayFor(c) && !!essayOf(c.id) && !essayDone(essayOf(c.id))
+    return filter === 'all' || (filter === 'missing' && !r && !absent.has(c.id)) || (filter === 'review' && r?.status === 'review') || (filter === 'ok' && r && r.status !== 'review')
   })())
-  const counts = { total: cands.length, read: results.filter(r => r.status !== 'review').length, review: results.filter(r => r.status === 'review').length, missing: cands.filter(c => !resOf(c.id)).length }
-  const withEssay = cands.filter(hasEssayFor)
+  const counts = { total: cands.length, read: results.filter(r => r.status !== 'review').length, review: results.filter(r => r.status === 'review').length, missing: cands.filter(c => !resOf(c.id) && !absent.has(c.id)).length, absent: absent.size }
+  const withEssay = cands.filter(c => !absent.has(c.id)).filter(hasEssayFor)
+  const setPresent = async (ids: string[], present: boolean) => {
+    if (!ids.length) return
+    const { error } = await db.from('contest_candidates').update({ present }).in('id', ids)
+    if (error) { setLog([`Não foi possível salvar: ${error.message}`]); return }
+    setAbsent(s => { const n = new Set(s); ids.forEach(i => present ? n.delete(i) : n.add(i)); return n }); setConfirmAbs(false); onChanged?.()
+  }
   const eCounts = { total: withEssay.length, got: withEssay.filter(c => essayOf(c.id)).length, graded: withEssay.filter(c => essayDone(essayOf(c.id))).length }
   const hasExam = versions.length > 0
 
@@ -162,10 +172,24 @@ export default function ConcursoCorrecao({ contest, subjects, questions, cands }
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(130px,1fr))', gap: 10 }}>
-        {([['Inscritos', counts.total, BRAND.ink], ['Corrigidos', counts.read, BRAND.success], ['Para conferir', counts.review, '#B45309'], ['Sem cartão', counts.missing, BRAND.muted]] as const).map(([l, v, c]) => (
+        {([['Inscritos', counts.total, BRAND.ink], ['Corrigidos', counts.read, BRAND.success], ['Para conferir', counts.review, '#B45309'], ['Sem cartão', counts.missing, BRAND.muted], ['Faltaram', counts.absent, '#B91C1C']] as const).map(([l, v, c]) => (
           <div key={l} style={card}><div style={{ fontSize: 12.5, fontWeight: 700, color: BRAND.muted }}>{l}</div><div style={{ fontSize: 26, fontWeight: 800, color: c }}>{v}</div></div>
         ))}
       </div>
+
+      {counts.missing > 0 && (
+        <div style={{ ...card, background: '#FFFBEB', borderColor: '#FCD34D', display: 'grid', gap: 8 }}>
+          <div style={{ fontWeight: 800, color: BRAND.ink }}>{counts.missing} {counts.missing === 1 ? 'aluno sem cartão lido' : 'alunos sem cartão lido'}</div>
+          <div style={{ fontSize: 13.5, color: '#92400E' }}>Se eles não vieram fazer a prova, marque como "faltou". Quem faltou sai do ranking, da conta de redações e das bolsas, e o pai vê "não compareceu". Dá para desfazer aluno por aluno.</div>
+          {confirmAbs ? (
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              <b style={{ fontSize: 13.5, color: BRAND.ink }}>Marcar {counts.missing} como faltaram?</b>
+              <button style={btn(true)} onClick={() => setPresent(cands.filter(c => !resOf(c.id) && !absent.has(c.id)).map(c => c.id), false)}>Sim, marcar</button>
+              <button style={btn()} onClick={() => setConfirmAbs(false)}>Cancelar</button>
+            </div>
+          ) : <div><button style={btn(true)} onClick={() => setConfirmAbs(true)}>Marcar os {counts.missing} sem cartão como faltaram</button></div>}
+        </div>
+      )}
 
       {eCounts.total > 0 && (
         <div style={{ ...card, display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -178,7 +202,7 @@ export default function ConcursoCorrecao({ contest, subjects, questions, cands }
           <div style={{ height: 8, borderRadius: 99, background: '#F1F5F9', overflow: 'hidden' }}><div style={{ width: `${(eCounts.graded / eCounts.total) * 100}%`, height: '100%', background: BRAND.success }} /></div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
             {(contest.grades.length ? contest.grades : GRADES).filter(g => essayFor(contest, g).enabled && cands.some(c => c.grade === g)).map(g => {
-              const l = cands.filter(c => c.grade === g), got = l.filter(c => essayOf(c.id)).length, gr = l.filter(c => essayDone(essayOf(c.id))).length
+              const l = cands.filter(c => c.grade === g && !absent.has(c.id)), got = l.filter(c => essayOf(c.id)).length, gr = l.filter(c => essayDone(essayOf(c.id))).length
               return <div key={g} style={{ display: 'flex', gap: 8, fontSize: 13.5, flexWrap: 'wrap' }}><b style={{ minWidth: 92, color: BRAND.ink }}>{g}</b><span style={{ color: got === l.length ? '#047857' : '#B45309', fontWeight: 700 }}>{got} de {l.length} recebidas</span><span style={{ color: BRAND.muted }}>· {gr} corrigidas</span></div>
             })}
           </div>
@@ -187,7 +211,7 @@ export default function ConcursoCorrecao({ contest, subjects, questions, cands }
       )}
 
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        {([['all', 'Todos'], ['review', 'Para conferir'], ['ok', 'Corrigidos'], ['missing', 'Sem cartão'], ...(eCounts.total > 0 ? [['noessay', 'Sem redação'], ['togradeessay', 'Redação a corrigir']] : [])] as [typeof filter, string][]).map(([k, l]) => (
+        {([['all', 'Todos'], ['review', 'Para conferir'], ['ok', 'Corrigidos'], ['missing', 'Sem cartão'], ['absent', 'Faltaram'], ...(eCounts.total > 0 ? [['noessay', 'Sem redação'], ['togradeessay', 'Redação a corrigir']] : [])] as [typeof filter, string][]).map(([k, l]) => (
           <button key={k} onClick={() => setFilter(k)} style={{ padding: '6px 12px', borderRadius: 99, fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', border: `1px solid ${filter === k ? BRAND.primary : BRAND.line}`, background: filter === k ? BRAND.soft : '#fff', color: filter === k ? BRAND.primaryDark : BRAND.muted }}>{l}</button>
         ))}
         <select value={grade} onChange={e => setGrade(e.target.value)} style={{ border: `1px solid ${BRAND.line}`, borderRadius: 10, padding: '6px 10px', fontSize: 13, fontFamily: 'inherit' }}>
@@ -210,10 +234,19 @@ export default function ConcursoCorrecao({ contest, subjects, questions, cands }
                     : <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center', fontSize: 12, fontWeight: 700, color: '#047857', background: '#D1FAE5', padding: '3px 9px', borderRadius: 99 }}><CheckCircle2 size={13} /> {r.status === 'manual' ? 'Digitado' : 'Corrigido'}</span>}
                   <button style={{ ...btn(), padding: '6px 10px', fontSize: 12.5 }} onClick={() => setEditing(c)}>{r.status === 'review' ? 'Conferir' : 'Ver / corrigir'}</button>
                 </>
+              ) : absent.has(c.id) ? (
+                <>
+                  <span style={{ fontSize: 12, fontWeight: 800, color: '#B91C1C', background: '#FEE2E2', padding: '4px 10px', borderRadius: 99 }}>Faltou</span>
+                  <button style={{ ...btn(), padding: '6px 10px', fontSize: 12.5 }} onClick={() => setPresent([c.id], true)}>Desfazer</button>
+                  <button style={{ ...btn(), padding: '6px 10px', fontSize: 12.5 }} onClick={() => setEditing(c)}><Keyboard size={14} /> Digitar respostas</button>
+                </>
               ) : (
-                <button style={{ ...btn(), padding: '6px 10px', fontSize: 12.5 }} onClick={() => setEditing(c)}><Keyboard size={14} /> Digitar respostas</button>
+                <>
+                  <button style={{ ...btn(), padding: '6px 10px', fontSize: 12.5 }} onClick={() => setEditing(c)}><Keyboard size={14} /> Digitar respostas</button>
+                  <button style={{ ...btn(), padding: '6px 10px', fontSize: 12.5, color: '#B91C1C' }} onClick={() => setPresent([c.id], false)}>Faltou</button>
+                </>
               )}
-              {hasEssayFor(c) && (() => {
+              {!absent.has(c.id) && hasEssayFor(c) && (() => {
                 const e = essayOf(c.id)
                 const st = !e ? { t: 'Redação não recebida', fg: '#B91C1C', bg: '#FEE2E2' } : e.annulled ? { t: 'Redação zerada', fg: '#475569', bg: '#E2E8F0' } : e.total != null ? { t: `Redação ${e.total}/${e.max_total}`, fg: '#047857', bg: '#D1FAE5' } : { t: 'Redação: falta corrigir', fg: '#B45309', bg: '#FEF3C7' }
                 return <button disabled={!e} onClick={() => setViewEssay(c)} style={{ display: 'inline-flex', gap: 5, alignItems: 'center', fontSize: 12, fontWeight: 700, color: st.fg, background: st.bg, padding: '5px 10px', borderRadius: 99, border: 0, fontFamily: 'inherit', cursor: e ? 'pointer' : 'default' }}><FileText size={13} /> {st.t}</button>

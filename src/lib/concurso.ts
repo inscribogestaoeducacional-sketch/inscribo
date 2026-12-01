@@ -16,6 +16,7 @@ export type Contest = { id: string; institution_id: string; name: string; year: 
   public_slug: string | null; edital: string | null; location: string | null; registration_deadline: string | null; extra_fields: ExtraField[]; essay_prompt: string | null; exam_duration: string | null; print_color: string | null
   essay_by_grade: Record<string, { enabled: boolean; prompt: string; images?: string[] }>; form_config: { fields?: Record<string, { label?: string; required?: boolean; enabled?: boolean }> }
   email_auto_confirm: boolean; email_confirmation: { subject?: string; body?: string }
+  scholarship_plan?: ScholarshipPlan | null
   appeals_open?: boolean; appeals_deadline?: string | null
   result_visibility?: Partial<Record<'questions' | 'objective' | 'essay' | 'final' | 'position' | 'scholarship' | 'annulment' | 'card_scan' | 'essay_scan', boolean>>
   essay_rubric: { id: string; name: string; max: number }[]; essay_weight: number; scholarship_tiers: { label: string; percent: number }[]
@@ -147,3 +148,14 @@ export const candName = (c: { student_name: string; number: number; avulso?: boo
 
 export type Appeal = { id: string; candidate_id: string; kind: 'questao' | 'cartao' | 'redacao' | 'outro'; question_n: number | null; message: string; status: 'pending' | 'accepted' | 'rejected'; response: string | null; created_at: string; responded_at: string | null }
 export const APPEAL_KIND: Record<Appeal['kind'], string> = { questao: 'Questão', cartao: 'Cartão-resposta', redacao: 'Redação', outro: 'Outro assunto' }
+
+// Plano de bolsas: quantas bolsas de cada faixa, por série ou por segmento (grupo de séries com ranking único).
+export type ScholarshipPlan = { mode: 'grade' | 'group'; groups: { id: string; name: string; grades: string[] }[]; counts: Record<string, Record<string, number>> }
+export const isAbsent = (c: { present?: boolean | null }) => c.present === false
+export const segmentOfGrade = (g: string) => /infantil/i.test(g) ? 'Educação Infantil' : /^[1-5]º ano/.test(g) ? 'Fundamental I' : /^[6-9]º ano/.test(g) ? 'Fundamental II' : /série|EM|médio/i.test(g) ? 'Ensino Médio' : 'Outras'
+export function defaultSegments(grades: string[]): ScholarshipPlan['groups'] {
+  const order = (g: string) => { const i = GRADES.indexOf(g); return i < 0 ? 99 : i }
+  const m = new Map<string, string[]>()
+  ;[...grades].sort((a, b) => order(a) - order(b)).forEach(g => { const n = segmentOfGrade(g); m.set(n, [...(m.get(n) ?? []), g]) })
+  return [...m].map(([name, gs], i) => ({ id: 'seg' + (i + 1), name, grades: gs }))
+}
