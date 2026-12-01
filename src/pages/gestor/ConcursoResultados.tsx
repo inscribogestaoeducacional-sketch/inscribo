@@ -5,7 +5,7 @@ import { BRAND } from '../../lib/brand'
 import AnulacaoQuestoes from './ConcursoAnulacao'
 import Contestacoes from './ConcursoContestacoes'
 import PlanoBolsas from './ConcursoBolsas'
-import { db, essayFor, finalScore, GRADES, isAbsent, type Candidate, type Contest, type Decision, type Essay, candName } from '../../lib/concurso'
+import { db, essayFor, finalScore, GRADES, slugify, isAbsent, type Candidate, type Contest, type Decision, type Essay, candName } from '../../lib/concurso'
 
 const card: React.CSSProperties = { background: '#fff', border: `1px solid ${BRAND.line}`, borderRadius: 16, padding: 16 }
 const sel: React.CSSProperties = { border: `1px solid ${BRAND.line}`, borderRadius: 10, padding: '7px 9px', fontSize: 13.5, fontFamily: 'inherit', color: BRAND.ink, background: '#fff' }
@@ -91,6 +91,16 @@ export default function ConcursoResultados({ contest, cands, onChanged }: { cont
     setBusy(false); if (error) flash('Erro: ' + error.message); else { flash(n === 0 ? 'Divulgação retirada. Ninguém vê mais nada.' : `Etapa ${n} liberada. As famílias já podem consultar.`); onChanged() }
   }
 
+  const exportRanking = () => {
+    const hdr = ['Série', 'Posição', 'Inscrição', 'Aluno', 'Responsável', 'WhatsApp', 'Acertos', 'Objetiva', 'Redação', 'Nota final', 'Situação', 'Decisão da bolsa']
+    const list = rows.filter(r => !grade || r.c.grade === grade)
+    const data = list.map(r => [r.c.grade, r.pos ?? '', r.c.number, candName(r.c), r.c.responsible_name ?? '', r.c.phone ?? '', r.hits ?? '', r.obj ?? '', r.essay ?? '', r.final ?? '',
+      r.c.duplicate_of ? 'Inscrição repetida' : r.c.present === false ? 'Faltou' : r.final == null ? 'Sem nota' : 'Classificado', decLabel(r.dec)])
+    const csv = [hdr, ...data].map(l => l.map(v => `"${String(v).replace(/"/g, '""')}"`).join(';')).join('\n')
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv' }))
+    a.download = `ranking-${contest.public_slug || 'concurso'}${grade ? '-' + slugify(grade) : ''}.csv`; a.click()
+    flash(`Planilha com ${data.length} alunos baixada.`)
+  }
   const printRanking = () => {
     const w = window.open('', '_blank'); if (!w) return flash('Libere pop-ups para gerar o PDF.')
     const grades = grade ? [grade] : (contest.grades.length ? contest.grades : GRADES)
@@ -128,7 +138,7 @@ export default function ConcursoResultados({ contest, cands, onChanged }: { cont
 
       {view === 'ranking' && <>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(130px,1fr))', gap: 10 }}>
-        {([['Inscritos', cands.length], ['Faltaram', absentN], ['Com nota', rows.filter(r => r.final != null).length], ['Sem nota', missing], ['Redação por corrigir', essayPending], ['Sem decisão', undecided]] as [string, number][]).map(([l, v]) => (
+        {([['Inscritos', cands.length], ['Faltaram ou repetidas', absentN], ['Com nota', rows.filter(r => r.final != null).length], ['Sem nota', missing], ['Redação por corrigir', essayPending], ['Sem decisão', undecided]] as [string, number][]).map(([l, v]) => (
           <div key={l} style={card}><div style={{ fontSize: 12.5, fontWeight: 700, color: BRAND.muted }}>{l}</div><div style={{ fontSize: 26, fontWeight: 800, color: BRAND.ink }}>{v}</div></div>
         ))}
       </div>
@@ -136,6 +146,7 @@ export default function ConcursoResultados({ contest, cands, onChanged }: { cont
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
         <select style={sel} value={grade} onChange={e => setGrade(e.target.value)}><option value="">Todas as séries</option>{(contest.grades.length ? contest.grades : GRADES).map(g => <option key={g}>{g}</option>)}</select>
         <button style={btn()} onClick={printRanking}>Imprimir lista (PDF)</button>
+        <button style={btn()} onClick={exportRanking}>Baixar planilha</button>
       </div>
 
       <div style={{ ...card, padding: 0, overflow: 'hidden' }}>
