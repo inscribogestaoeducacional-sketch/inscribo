@@ -75,17 +75,6 @@ export default function EssayTeacher({ contest, onChanged }: { contest: Contest;
   return (
     <section style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <h2 style={{ margin: 0, fontSize: 16, color: BRAND.ink }}>{contest.name} <span style={{ color: BRAND.muted, fontWeight: 600, fontSize: 13 }}>· redação</span></h2>
-      {grades.length === 0 && <div style={card}>A coordenação ainda não ligou a redação em nenhuma série.</div>}
-      {grades.map(g => {
-        const cur = essayFor(contest, g)
-        return (
-          <div key={g} style={card}>
-            <div style={{ fontWeight: 800, color: BRAND.ink, marginBottom: 8 }}>Tema da redação · {g} <span style={{ marginLeft: 6, fontSize: 12, fontWeight: 700, padding: '2px 8px', borderRadius: 99, background: cur.prompt ? '#D1FAE5' : '#FEF3C7', color: cur.prompt ? '#047857' : '#B45309' }}>{cur.prompt ? 'Cadastrado' : 'Falta cadastrar'}</span></div>
-            <PromptEditor contest={contest} grade={g} onSaved={onChanged} />
-          </div>
-        )
-      })}
-
       <div style={card}>
         <div style={{ fontWeight: 800, color: BRAND.ink }}>Corrigir redações</div>
         <div style={{ fontSize: 13, color: BRAND.muted, margin: '4px 0 10px' }}>{essays.length === 0 ? 'Ainda não há redações escaneadas. A coordenação envia as folhas depois da prova.' : `${pend.length} para corrigir · ${done.length} ${done.length === 1 ? "corrigida" : "corrigidas"}. Você não vê nome nem número do aluno.`}</div>
@@ -100,6 +89,17 @@ export default function EssayTeacher({ contest, onChanged }: { contest: Contest;
             </div>))}</div>}
         </div>}
       </div>
+      {grades.length === 0 && <div style={card}>A coordenação ainda não ligou a redação em nenhuma série.</div>}
+      {grades.map(g => {
+        const cur = essayFor(contest, g)
+        return (
+          <details key={g} style={card}>
+            <summary style={{ fontWeight: 800, color: BRAND.ink, cursor: 'pointer' }}>Tema da redação · {g} <span style={{ marginLeft: 6, fontSize: 12, fontWeight: 700, padding: '2px 8px', borderRadius: 99, background: cur.prompt ? '#D1FAE5' : '#FEF3C7', color: cur.prompt ? '#047857' : '#B45309' }}>{cur.prompt ? 'Cadastrado' : 'Falta cadastrar'}</span> <span style={{ marginLeft: 6, fontSize: 12.5, fontWeight: 600, color: BRAND.muted }}>ver ou editar</span></summary>
+            <div style={{ marginTop: 10 }}><PromptEditor contest={contest} grade={g} onSaved={onChanged} /></div>
+          </details>
+        )
+      })}
+
       {open && <EssayGrade key={open.id} essay={open} label={anon.get(open.id) ?? 0} rubric={contest.essay_rubric} onClose={() => setOpenId(null)}
         onSaved={async () => { const { data } = await db.from('contest_essays').select('*').eq('contest_id', contest.id).order('created_at'); setEssays(data ?? []); const nx = (data ?? []).filter((e: Essay) => e.id !== open.id && e.total == null && !e.annulled).sort((a: Essay, b: Essay) => a.id.localeCompare(b.id))[0]; setOpenId(nx?.id ?? null) }} />}
     </section>
