@@ -132,11 +132,11 @@ export default function ConcursoResultados({ contest, cands, onChanged }: { cont
     a.download = `ranking-${contest.public_slug || 'concurso'}${grade ? '-' + slugify(grade) : ''}.csv`; a.click()
     flash(`Planilha com ${data.length} alunos baixada.`)
   }
-  const printRanking = () => {
+  const printRanking = (onlyApproved = false) => {
     const w = window.open('', '_blank'); if (!w) return flash('Libere pop-ups para gerar o PDF.')
     const grades = grade ? [grade] : (contest.grades.length ? contest.grades : GRADES)
     const body = grades.map(g => {
-      const list = rows.filter(r => r.c.grade === g && r.pos != null)
+      const list = rows.filter(r => r.c.grade === g && r.pos != null && (!onlyApproved || r.dec?.status === 'granted' || r.dec?.status === 'waitlist'))
       if (!list.length) return ''
       const hasE = essayFor(contest, g).enabled
       return `<h2>${esc(g)}</h2><table><thead><tr><th>Pos.</th><th>Insc.</th><th style="text-align:left">Aluno</th><th>Acertos</th><th>Objetiva</th>${hasE ? '<th>Redação</th>' : ''}<th>Nota final</th><th>Decisão</th></tr></thead><tbody>${list.map(r => `<tr><td>${r.pos}º</td><td>${r.c.number}</td><td style="text-align:left">${esc(candName(r.c))}</td><td>${r.hits ?? '-'}</td><td>${r.obj ?? '-'}</td>${hasE ? `<td>${r.essay ?? '-'}</td>` : ''}<td><b>${r.final}</b></td><td>${esc(decLabel(r.dec))}</td></tr>`).join('')}</tbody></table>${rows.filter(r => r.c.grade === g && r.pos == null && !isAbsent(r.c)).length ? `<div class="sub">Sem nota lançada: ${rows.filter(r => r.c.grade === g && r.pos == null && !isAbsent(r.c)).map(r => esc(candName(r.c)) + ' (' + r.c.number + ')').join(', ')}</div>` : ''}${rows.filter(r => r.c.grade === g && isAbsent(r.c)).length ? `<div class="sub">Faltaram: ${rows.filter(r => r.c.grade === g && isAbsent(r.c)).map(r => esc(candName(r.c)) + ' (' + r.c.number + ')').join(', ')}</div>` : ''}`
@@ -176,7 +176,8 @@ export default function ConcursoResultados({ contest, cands, onChanged }: { cont
 
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
         <select style={sel} value={grade} onChange={e => setGrade(e.target.value)}><option value="">Todas as séries</option>{(contest.grades.length ? contest.grades : GRADES).map(g => <option key={g}>{g}</option>)}</select>
-        <button style={btn()} onClick={printRanking}>Imprimir lista (PDF)</button>
+        <button style={btn()} onClick={() => printRanking(false)}>Imprimir lista (PDF)</button>
+        <button style={btn(true)} onClick={() => printRanking(true)}>Imprimir aprovados</button>
         <button style={btn()} onClick={exportRanking}>Baixar planilha</button>
         <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 13.5, fontWeight: 700, color: BRAND.ink }}>
           <input type="checkbox" style={{ width: 20, height: 20, accentColor: BRAND.primary }} checked={shown.filter(r => r.final != null).length > 0 && shown.filter(r => r.final != null).every(r => picked.has(r.c.id))} onChange={e => setPicked(e.target.checked ? new Set(shown.filter(r => r.final != null).map(r => r.c.id)) : new Set())} />
