@@ -11,18 +11,19 @@ type Phase = { id: string; title: string; what: string; detail: string; done: bo
 const card: React.CSSProperties = { background: '#fff', border: `1px solid ${BRAND.line}`, borderRadius: 16 }
 
 export default function ConcursoTrilha({ contest, cands, questions, onGo }: { contest: Contest; cands: Candidate[]; questions: Question[]; onGo: Go }) {
-  const [info, setInfo] = useState<{ closed: number; rooms: number; read: number; essays: number; essaysIn: number } | null>(null)
+  const [info, setInfo] = useState<{ closed: number; rooms: number; read: number; essays: number; essaysIn: number; appeals: number } | null>(null)
   useEffect(() => {
     let alive = true
     ;(async () => {
-      const [v, r, res, es] = await Promise.all([
+      const [v, r, res, es, ap] = await Promise.all([
         db.from('contest_exam_versions').select('grade').eq('contest_id', contest.id),
         db.from('contest_rooms').select('id', { count: 'exact', head: true }).eq('contest_id', contest.id),
         db.from('contest_results').select('id', { count: 'exact', head: true }).eq('contest_id', contest.id),
         db.from('contest_essays').select('total,annulled').eq('contest_id', contest.id),
+        db.from('contest_appeals').select('id', { count: 'exact', head: true }).eq('contest_id', contest.id).eq('status', 'pending'),
       ])
       if (!alive) return
-      setInfo({ closed: new Set((v.data ?? []).map((x: any) => x.grade)).size, rooms: r.count ?? 0, read: res.count ?? 0, essaysIn: (es.data ?? []).length, essays: (es.data ?? []).filter((e: any) => e.total != null || e.annulled).length })
+      setInfo({ appeals: ap.count ?? 0, closed: new Set((v.data ?? []).map((x: any) => x.grade)).size, rooms: r.count ?? 0, read: res.count ?? 0, essaysIn: (es.data ?? []).length, essays: (es.data ?? []).filter((e: any) => e.total != null || e.annulled).length })
     })()
     return () => { alive = false }
   }, [contest.id, cands.length])
@@ -31,7 +32,7 @@ export default function ConcursoTrilha({ contest, cands, questions, onGo }: { co
   const regular = cands.filter(c => !c.avulso)
   const approved = questions.filter(q => q.status === 'approved').length
   const placed = regular.filter(c => c.room_id).length
-  const i = info ?? { closed: 0, rooms: 0, read: 0, essays: 0, essaysIn: 0 }
+  const i = info ?? { closed: 0, rooms: 0, read: 0, essays: 0, essaysIn: 0, appeals: 0 }
   const stage = contest.release_stage ?? 0
   const absentN = cands.filter(c => isAbsent(c)).length
   const noCard = Math.max(0, cands.length - absentN - i.read)
@@ -113,6 +114,7 @@ export default function ConcursoTrilha({ contest, cands, questions, onGo }: { co
                 <button onClick={() => onGo(p.tab)} style={{ flex: 1, minWidth: 0, textAlign: 'left', background: 'none', border: 0, padding: 0, cursor: 'pointer', fontFamily: 'inherit' }}>
                   <div style={{ fontWeight: 800, fontSize: 15, color: BRAND.ink }}>{p.title}</div>
                   <div style={{ fontSize: 13, color: BRAND.muted, marginTop: 1 }}>{st === 'wait' && p.need ? p.need : p.detail}</div>
+                  {p.id === 'res' && i.appeals > 0 && <div style={{ fontSize: 13, fontWeight: 800, color: '#B45309', marginTop: 4 }}>{i.appeals} {i.appeals === 1 ? 'contestação de pai aguardando' : 'contestações de pais aguardando'} resposta · em Resultados, aba Contestações</div>}
                 </button>
                 <button onClick={() => onGo(p.tab)} aria-label={`Abrir ${p.title}`} style={{ ...btn(false), padding: '8px 12px', fontSize: 13 }}>{st === 'done' ? 'Ver' : 'Abrir'}</button>
               </div>
