@@ -1,9 +1,9 @@
 // Aba "Resultados": quantas bolsas de cada faixa, por série ou por segmento, e distribuição pelo ranking.
 import { useMemo, useState } from 'react'
 import { BRAND } from '../../lib/brand'
-import { db, candName, defaultSegments, GRADES, isAbsent, type Candidate, type Contest, type Decision, type ScholarshipPlan } from '../../lib/concurso'
+import { db, candName, defaultSegments, GRADES, isAbsent, rankPool, type Candidate, type Contest, type Decision, type ScholarshipPlan, type TieRule } from '../../lib/concurso'
 
-type Row = { c: Candidate; final: number | null; obj: number | null; dec?: Decision }
+type Row = { c: Candidate; final: number | null; obj: number | null; essay: number | null; subj: Record<string, number>; dec?: Decision }
 const card: React.CSSProperties = { background: '#fff', border: `1px solid ${BRAND.line}`, borderRadius: 16, padding: 16 }
 const field: React.CSSProperties = { border: `1px solid ${BRAND.line}`, borderRadius: 10, padding: '9px 11px', fontSize: 14, fontFamily: 'inherit', color: BRAND.ink, background: '#fff', boxSizing: 'border-box' }
 const btn = (primary = false): React.CSSProperties => ({
@@ -11,7 +11,7 @@ const btn = (primary = false): React.CSSProperties => ({
   border: primary ? 0 : `1px solid ${BRAND.line}`, background: primary ? `linear-gradient(135deg, ${BRAND.primary}, ${BRAND.primaryDark})` : '#fff', color: primary ? '#fff' : BRAND.ink,
 })
 
-export default function PlanoBolsas({ contest, rows, onChanged, flash, reload }: { contest: Contest; rows: Row[]; onChanged: () => void; flash: (m: string) => void; reload: () => void }) {
+export default function PlanoBolsas({ contest, rows, rules, waitlistSize, onChanged, flash, reload }: { contest: Contest; rows: Row[]; rules: TieRule[]; waitlistSize: number; onChanged: () => void; flash: (m: string) => void; reload: () => void }) {
   const grades = contest.grades.length ? contest.grades : GRADES
   const tiers = useMemo(() => [...contest.scholarship_tiers].sort((a, b) => b.percent - a.percent), [contest.scholarship_tiers])
   const saved = contest.scholarship_plan
@@ -27,15 +27,18 @@ export default function PlanoBolsas({ contest, rows, onChanged, flash, reload }:
   const setCount = (id: string, label: string, v: number) => setCounts(c => ({ ...c, [key(id)]: { ...(c[key(id)] ?? {}), [label]: Math.max(0, v) } }))
   const countOf = (id: string, label: string) => counts[key(id)]?.[label] ?? 0
 
-  // Quem disputa: fez a prova e tem nota, em qualquer série do grupo. Ordem: nota final, depois objetiva, depois número.
+  // Quem disputa: fez a prova e tem nota, em qualquer série do grupo. Ordem: nota final e depois os critérios de desempate do edital.
   const plan = units.map(u => {
-    const pool = rows.filter(r => u.grades.includes(r.c.grade) && r.final != null && !isAbsent(r.c)).sort((a, b) => (b.final! - a.final!) || (b.obj ?? 0) - (a.obj ?? 0) || a.c.number - b.c.number)
+    const pool = rankPool(rows.filter(r => u.grades.includes(r.c.grade) && r.final != null && !isAbsent(r.c)), rules)
     const slots: { label: string; percent: number }[] = []
     tiers.forEach(t => { for (let k = 0; k < countOf(u.id, t.label); k++) slots.push(t) })
     const given = pool.slice(0, slots.length).map((r, i) => ({ r, t: slots[i] }))
-    const ties: Row[] = []
-    pool.forEach((r, i) => { if (i < slots.length + 1 && i > 0 && pool[i - 1].final === r.final && (i === slots.length || slots[i].percent !== slots[i - 1].percent)) { if (!ties.includes(pool[i - 1])) ties.push(pool[i - 1]); ties.push(r) } })
-    return { u, pool, slots, given, ties }
+    const wait = pool.slice(slots.length, slots.length + waitlistSize)
+    const out = pool.slice(slots.length + waitlistSize)
+    // Empate que o desempate não resolveu e que cruza o limite de uma faixa ou da lista.
+    const ties: typeof pool = []
+    pool.forEach((r, i) => { if (i > 0 && i <= slots.length + waitlistSize && pool[i - 1].pos === r.pos && (i === slots.length || i === slots.length + waitlistSize || (i < slots.length && slots[i].percent !== slots[i - 1].percent))) { if (!ties.includes(pool[i - 1])) ties.push(pool[i - 1]); ties.push(r) } })
+    return { u, pool, slots, given, wait, out, ties }
   })
   const totalSlots = plan.reduce((s, p) => s + p.slots.length, 0)
 
@@ -44,22 +47,26 @@ export default function PlanoBolsas({ contest, rows, onChanged, flash, reload }:
     if (error) { flash('Erro: ' + error.message); return false }
     onChanged(); return true
   }
-  const apply = async () => {
+  const apply = async (complete: boolean) => {
     setBusy(true)
     if (!(await save())) return setBusy(false)
     const at = new Date().toISOString(), base = { institution_id: contest.institution_id, contest_id: contest.id, decided_at: at }
     const up: any[] = []
     plan.forEach(p => {
       const got = new Map(p.given.map(g => [g.r.c.id, g.t.percent]))
+      const wl = new Map(p.wait.map((r, i) => [r.c.id, i + 1]))
       p.pool.forEach(r => {
-        if (got.has(r.c.id)) up.push({ ...base, candidate_id: r.c.id, status: 'granted', scholarship_pct: got.get(r.c.id) })
-        else if (r.dec?.status === 'granted') up.push({ ...base, candidate_id: r.c.id, status: 'pending', scholarship_pct: null })
+        const pos = { position: r.pos, position_of: p.pool.length }
+        if (got.has(r.c.id)) up.push({ ...base, ...pos, candidate_id: r.c.id, status: 'granted', scholarship_pct: got.get(r.c.id), waitlist_pos: null })
+        else if (complete) up.push({ ...base, ...pos, candidate_id: r.c.id, status: wl.has(r.c.id) ? 'waitlist' : 'denied', scholarship_pct: null, waitlist_pos: wl.get(r.c.id) ?? null })
+        else if (r.dec?.status === 'granted') up.push({ ...base, ...pos, candidate_id: r.c.id, status: 'pending', scholarship_pct: null, waitlist_pos: null })
       })
     })
     const { error } = up.length ? await db.from('contest_decisions').upsert(up, { onConflict: 'contest_id,candidate_id' }) : { error: null }
     setBusy(false)
     if (error) return flash('Erro: ' + error.message)
-    flash(`${plan.reduce((s, p) => s + p.given.length, 0)} bolsas gravadas pelo ranking. Você ainda pode ajustar aluno por aluno.`)
+    const n = plan.reduce((s, p) => s + p.given.length, 0)
+    flash(complete ? `${n} bolsas, ${plan.reduce((s, p) => s + p.wait.length, 0)} na lista de espera e ${plan.reduce((s, p) => s + p.out.length, 0)} não classificados. Lista completa.` : `${n} bolsas gravadas pelo ranking. Você ainda pode ajustar aluno por aluno.`)
     setPreview(false); reload()
   }
 
@@ -141,11 +148,13 @@ export default function PlanoBolsas({ contest, rows, onChanged, flash, reload }:
                   <span style={{ background: '#D1FAE5', color: '#047857', borderRadius: 99, padding: '2px 9px', fontSize: 12.5, fontWeight: 800 }}>{t.label}</span>
                 </div>
               ))}
-              {p.ties.length > 0 && <div style={{ padding: '9px 12px', borderTop: `1px solid ${BRAND.line}`, background: '#FFFBEB', fontSize: 13, color: '#92400E' }}><b>Empate na nota:</b> {p.ties.map(r => `${candName(r.c)} (${r.final})`).join(', ')}. Confira antes de gravar e ajuste na lista abaixo se precisar.</div>}
+              {p.wait.length > 0 && <div style={{ padding: '9px 12px', borderTop: `1px solid ${BRAND.line}`, background: '#F8FAFC', fontSize: 13, color: BRAND.ink }}><b>Lista de espera:</b> {p.wait.map((r, i) => `${i + 1}º ${candName(r.c)}`).join(' · ')}</div>}
+              {p.out.length > 0 && <div style={{ padding: '9px 12px', borderTop: `1px solid ${BRAND.line}`, fontSize: 13, color: BRAND.muted }}>{p.out.length} {p.out.length === 1 ? 'aluno fica' : 'alunos ficam'} como não classificado{p.out.length === 1 ? '' : 's'}.</div>}
+              {p.ties.length > 0 && <div style={{ padding: '9px 12px', borderTop: `1px solid ${BRAND.line}`, background: '#FFFBEB', fontSize: 13, color: '#92400E' }}><b>Empate total, nem o desempate resolveu:</b> {p.ties.map(r => `${candName(r.c)} (${r.final})`).join(', ')}. Confira antes de gravar e ajuste na lista se precisar.</div>}
             </div>
           ))}
-          <div style={{ fontSize: 12.5, color: BRAND.muted }}>Ao gravar, as bolsas deste plano substituem as já dadas pelo ranking nesses grupos. Quem ficou de fora volta para "sem decisão", menos quem está em lista de espera ou sem bolsa. Os pais só veem quando você libera a etapa 3.</div>
-          <div><button style={btn(true)} disabled={busy} onClick={apply}>{busy ? 'Gravando…' : 'Gravar bolsas'}</button></div>
+          <div style={{ fontSize: 12.5, color: BRAND.muted }}>Ao gravar, as bolsas deste plano substituem as já dadas pelo ranking nesses grupos. Em "Gravar e completar a lista", os próximos viram lista de espera (na ordem do ranking) e os demais ficam como não classificados. Em "só as bolsas", quem ficou de fora volta para sem decisão. Os pais só veem quando você libera a etapa 3.</div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}><button style={btn(true)} disabled={busy} onClick={() => apply(true)}>{busy ? 'Gravando…' : 'Gravar e completar a lista'}</button><button style={btn()} disabled={busy} onClick={() => apply(false)}>Gravar só as bolsas</button></div>
         </div>
       )}
     </div>

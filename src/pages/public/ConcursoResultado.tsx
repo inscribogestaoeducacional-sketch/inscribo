@@ -10,7 +10,7 @@ const ST: Record<string, { t: string; bg: string; fg: string }> = {
 }
 
 type Info = { name: string; year: number; school_name: string; logo_url: string | null; primary_color: string | null }
-type Res = { ok: boolean; error?: string; not_released?: boolean; student_name?: string; grade?: string; number?: number; contest?: string; hits?: number; total?: number; objective?: number | null; essay?: number | null; has_essay?: boolean; final?: number | null; decision?: string | null; scholarship_pct?: number | null; stage?: number; position?: number | null; position_of?: number | null; questions?: Q[]; corrected?: boolean; absent?: boolean; vis?: { questions?: boolean; objective?: boolean; essay?: boolean; final?: boolean; position?: boolean; scholarship?: boolean } }
+type Res = { ok: boolean; error?: string; not_released?: boolean; student_name?: string; grade?: string; number?: number; contest?: string; hits?: number; total?: number; objective?: number | null; essay?: number | null; has_essay?: boolean; final?: number | null; decision?: string | null; scholarship_pct?: number | null; stage?: number; position?: number | null; position_of?: number | null; waitlist_pos?: number | null; questions?: Q[]; corrected?: boolean; absent?: boolean; vis?: { questions?: boolean; objective?: boolean; essay?: boolean; final?: boolean; position?: boolean; scholarship?: boolean } }
 type Q = { n: number; subject: string | null; mine: string | null; correct: string; status: 'hit' | 'miss' | 'blank' | 'annulled'; mode?: string | null; statement: string; images: string[]; alternatives: string[] }
 const maskDate = (v: string) => { const d = v.replace(/\D/g, '').slice(0, 8); return d.length <= 2 ? d : d.length <= 4 ? `${d.slice(0, 2)}/${d.slice(2)}` : `${d.slice(0, 2)}/${d.slice(2, 4)}/${d.slice(4)}` }
 
@@ -65,8 +65,8 @@ export default function ConcursoResultado() {
   const stage = res?.stage ?? 3
   const dec = res?.ok && !res.absent && stage >= 3 && res.vis?.scholarship !== false ? (res.decision ?? 'pending') : null
   const banner = dec === 'granted' ? { bg: '#D1FAE5', fg: '#047857', t: `Parabéns! Bolsa de ${res!.scholarship_pct}%` }
-    : dec === 'waitlist' ? { bg: '#FEF3C7', fg: '#B45309', t: 'Lista de espera' }
-    : dec === 'denied' ? { bg: '#F1F5F9', fg: '#475569', t: 'Sem bolsa neste concurso' }
+    : dec === 'waitlist' ? { bg: '#FEF3C7', fg: '#B45309', t: res!.waitlist_pos ? `Lista de espera · ${res!.waitlist_pos}º da lista` : 'Lista de espera' }
+    : dec === 'denied' ? { bg: '#F1F5F9', fg: '#475569', t: 'Não classificado neste concurso' }
     : { bg: '#E0E7FF', fg: '#3730A3', t: 'Decisão da bolsa em análise' }
 
   return (
