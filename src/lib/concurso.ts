@@ -19,11 +19,11 @@ export type Contest = { id: string; institution_id: string; name: string; year: 
   scholarship_plan?: ScholarshipPlan | null
   appeals_open?: boolean; appeals_deadline?: string | null
   result_rules?: ResultRules
-  result_visibility?: Partial<Record<'questions' | 'objective' | 'essay' | 'final' | 'position' | 'scholarship' | 'annulment' | 'card_scan' | 'essay_scan', boolean>>
+  result_visibility?: Partial<Record<'questions' | 'objective' | 'essay' | 'final' | 'position' | 'tiebreak' | 'scholarship' | 'annulment' | 'card_scan' | 'essay_scan', boolean>>
   essay_rubric: { id: string; name: string; max: number }[]; essay_weight: number; scholarship_tiers: { label: string; percent: number }[]
   cover_instructions?: string | null; edital_path?: string | null; take_home: { message?: string; image?: string | null; qr_url?: string; qr_label?: string } | null }
 export type Essay = { id: string; candidate_id: string; scan_path: string | null; scores: Record<string, number>; total: number | null; max_total: number | null; annulled: boolean; note: string | null; graded_by?: string | null; graded_at?: string | null }
-export type Decision = { id: string; candidate_id: string; scholarship_pct: number | null; status: 'pending' | 'granted' | 'waitlist' | 'denied'; note: string | null; position?: number | null; position_of?: number | null; waitlist_pos?: number | null }
+export type Decision = { id: string; candidate_id: string; scholarship_pct: number | null; status: 'pending' | 'granted' | 'waitlist' | 'denied'; note: string | null; position?: number | null; position_of?: number | null; waitlist_pos?: number | null; tie_note?: string | null }
 export type ExtraField = { id: string; label: string; type: 'text' | 'select'; options?: string[]; required?: boolean }
 export type Candidate = { id: string; contest_id: string; lead_id: string | null; number: number; student_name: string; grade: string; responsible_name: string; phone: string; email: string | null; origin_school: string | null; answers: Record<string, string>; created_at: string; version: string | null; birth_date: string | null; student_cpf: string | null; room_id?: string | null; present?: boolean | null; avulso?: boolean; duplicate_of?: string | null }
 export type Room = { id: string; institution_id: string; contest_id: string; name: string; capacity: number; grade: string | null; position: number }
@@ -215,3 +215,7 @@ export function rankPool<T extends RankIn>(pool: T[], keys: TieRule[]): (T & { p
     return { ...r, pos, tieBy: by, tieTotal: !!other && by == null }
   })
 }
+
+// Texto do empate para o gestor e para o pai: o que desempatou, ou que nem o edital resolveu.
+export const tieNote = (r: { tieBy: string | null; tieTotal: boolean }, subjects: Subject[]): string | null =>
+  r.tieBy ? `Empate na nota final com outro candidato. Desempate pelo critério: ${tieLabel(r.tieBy, subjects)}.` : r.tieTotal ? 'Empate na nota final e em todos os critérios do edital. A coordenação vai definir.' : null

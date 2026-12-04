@@ -1,7 +1,7 @@
 // Aba "Resultados": quantas bolsas de cada faixa, por série ou por segmento, e distribuição pelo ranking.
 import { useMemo, useState } from 'react'
 import { BRAND } from '../../lib/brand'
-import { db, candName, defaultSegments, GRADES, isAbsent, rankPool, type Candidate, type Contest, type Decision, type ScholarshipPlan, type TieRule } from '../../lib/concurso'
+import { db, candName, defaultSegments, GRADES, isAbsent, rankPool, tieNote, type Candidate, type Contest, type Decision, type ScholarshipPlan, type TieRule, type Subject } from '../../lib/concurso'
 
 type Row = { c: Candidate; final: number | null; obj: number | null; essay: number | null; subj: Record<string, number>; dec?: Decision }
 const card: React.CSSProperties = { background: '#fff', border: `1px solid ${BRAND.line}`, borderRadius: 16, padding: 16 }
@@ -11,7 +11,7 @@ const btn = (primary = false): React.CSSProperties => ({
   border: primary ? 0 : `1px solid ${BRAND.line}`, background: primary ? `linear-gradient(135deg, ${BRAND.primary}, ${BRAND.primaryDark})` : '#fff', color: primary ? '#fff' : BRAND.ink,
 })
 
-export default function PlanoBolsas({ contest, rows, rules, waitlistSize, onChanged, flash, reload }: { contest: Contest; rows: Row[]; rules: TieRule[]; waitlistSize: number; onChanged: () => void; flash: (m: string) => void; reload: () => void }) {
+export default function PlanoBolsas({ contest, rows, rules, subjects, waitlistSize, onChanged, flash, reload }: { contest: Contest; rows: Row[]; rules: TieRule[]; subjects: Subject[]; waitlistSize: number; onChanged: () => void; flash: (m: string) => void; reload: () => void }) {
   const grades = contest.grades.length ? contest.grades : GRADES
   const tiers = useMemo(() => [...contest.scholarship_tiers].sort((a, b) => b.percent - a.percent), [contest.scholarship_tiers])
   const saved = contest.scholarship_plan
@@ -56,7 +56,7 @@ export default function PlanoBolsas({ contest, rows, rules, waitlistSize, onChan
       const got = new Map(p.given.map(g => [g.r.c.id, g.t.percent]))
       const wl = new Map(p.wait.map((r, i) => [r.c.id, i + 1]))
       p.pool.forEach(r => {
-        const pos = { position: r.pos, position_of: p.pool.length }
+        const pos = { position: r.pos, position_of: p.pool.length, tie_note: tieNote(r, subjects) }
         if (got.has(r.c.id)) up.push({ ...base, ...pos, candidate_id: r.c.id, status: 'granted', scholarship_pct: got.get(r.c.id), waitlist_pos: null })
         else if (complete) up.push({ ...base, ...pos, candidate_id: r.c.id, status: wl.has(r.c.id) ? 'waitlist' : 'denied', scholarship_pct: null, waitlist_pos: wl.get(r.c.id) ?? null })
         else if (r.dec?.status === 'granted') up.push({ ...base, ...pos, candidate_id: r.c.id, status: 'pending', scholarship_pct: null, waitlist_pos: null })

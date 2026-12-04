@@ -6,7 +6,7 @@ import AnulacaoQuestoes from './ConcursoAnulacao'
 import Contestacoes from './ConcursoContestacoes'
 import PlanoBolsas from './ConcursoBolsas'
 import CriteriosDesempate from './ConcursoDesempate'
-import { db, essayFor, finalScore, GRADES, slugify, isAbsent, rankPool, tiebreakOf, tieLabel, type Candidate, type Contest, type Decision, type Essay, type Subject, candName } from '../../lib/concurso'
+import { db, essayFor, finalScore, GRADES, slugify, isAbsent, rankPool, tiebreakOf, tieLabel, tieNote, type Candidate, type Contest, type Decision, type Essay, type Subject, candName } from '../../lib/concurso'
 
 const card: React.CSSProperties = { background: '#fff', border: `1px solid ${BRAND.line}`, borderRadius: 16, padding: 16 }
 const sel: React.CSSProperties = { border: `1px solid ${BRAND.line}`, borderRadius: 10, padding: '7px 9px', fontSize: 13.5, fontFamily: 'inherit', color: BRAND.ink, background: '#fff' }
@@ -88,7 +88,7 @@ export default function ConcursoResultados({ contest, cands, onChanged }: { cont
   const setDecision = async (candId: string, value: string) => {
     const base = { institution_id: contest.institution_id, contest_id: contest.id, candidate_id: candId, decided_at: new Date().toISOString() }
     const r0 = rows.find(x => x.c.id === candId)
-    const pos = r0?.pos != null ? { position: r0.pos, position_of: rows.filter(x => x.c.grade === r0.c.grade && x.pos != null).length } : {}
+    const pos = r0?.pos != null ? { position: r0.pos, position_of: rows.filter(x => x.c.grade === r0.c.grade && x.pos != null).length, tie_note: tieNote(r0, subjects) } : {}
     const wl = Math.max(0, ...rows.filter(x => x.dec?.status === 'waitlist' && x.c.id !== candId).map(x => x.dec?.waitlist_pos ?? 0)) + 1
     const row = value.startsWith('p:') ? { ...base, ...pos, status: 'granted', scholarship_pct: Number(value.slice(2)), waitlist_pos: null } : { ...base, ...pos, status: value, scholarship_pct: null, waitlist_pos: value === 'waitlist' ? (r0?.dec?.waitlist_pos ?? wl) : null }
     const { error } = await db.from('contest_decisions').upsert(row, { onConflict: 'contest_id,candidate_id' })
@@ -101,7 +101,7 @@ export default function ConcursoResultados({ contest, cands, onChanged }: { cont
     const poolN = (g: string) => rows.filter(r => r.c.grade === g && r.pos != null).length
     let wl = Math.max(0, ...rows.filter(r => r.dec?.status === 'waitlist' && !picked.has(r.c.id)).map(r => r.dec?.waitlist_pos ?? 0))
     const up = chosen.map(r => {
-      const pos = r.pos != null ? { position: r.pos, position_of: poolN(r.c.grade) } : {}
+      const pos = r.pos != null ? { position: r.pos, position_of: poolN(r.c.grade), tie_note: tieNote(r, subjects) } : {}
       if (bulk.startsWith('p:')) return { ...base, ...pos, candidate_id: r.c.id, status: 'granted', scholarship_pct: Number(bulk.slice(2)), waitlist_pos: null }
       if (bulk === 'waitlist') return { ...base, ...pos, candidate_id: r.c.id, status: 'waitlist', scholarship_pct: null, waitlist_pos: ++wl }
       return { ...base, ...pos, candidate_id: r.c.id, status: bulk, scholarship_pct: null, waitlist_pos: null }
@@ -115,7 +115,7 @@ export default function ConcursoResultados({ contest, cands, onChanged }: { cont
   const setStage = async (n: number) => {
     setBusy(true); setConfirmPub(null)
     if (n >= 3) { // grava a colocação já com o desempate, para a página dos pais mostrar a mesma posição
-      const sync = rows.filter(r => r.dec && r.pos != null).map(r => ({ institution_id: contest.institution_id, contest_id: contest.id, candidate_id: r.c.id, status: r.dec!.status, scholarship_pct: r.dec!.scholarship_pct, waitlist_pos: r.dec!.waitlist_pos ?? null, decided_at: new Date().toISOString(), position: r.pos, position_of: rows.filter(x => x.c.grade === r.c.grade && x.pos != null).length }))
+      const sync = rows.filter(r => r.dec && r.pos != null).map(r => ({ institution_id: contest.institution_id, contest_id: contest.id, candidate_id: r.c.id, status: r.dec!.status, scholarship_pct: r.dec!.scholarship_pct, waitlist_pos: r.dec!.waitlist_pos ?? null, decided_at: new Date().toISOString(), position: r.pos, position_of: rows.filter(x => x.c.grade === r.c.grade && x.pos != null).length, tie_note: tieNote(r, subjects) }))
       if (sync.length) await db.from('contest_decisions').upsert(sync, { onConflict: 'contest_id,candidate_id' })
     }
     const { error } = await db.from('contests').update({ release_stage: n, status: n >= 1 ? 'published' : 'closed' }).eq('id', contest.id)
@@ -123,10 +123,10 @@ export default function ConcursoResultados({ contest, cands, onChanged }: { cont
   }
 
   const exportRanking = () => {
-    const hdr = ['Série', 'Posição', 'Inscrição', 'Aluno', 'Responsável', 'WhatsApp', 'Acertos', 'Objetiva', 'Redação', 'Nota final', 'Situação', 'Decisão da bolsa']
+    const hdr = ['Série', 'Posição', 'Inscrição', 'Aluno', 'Responsável', 'WhatsApp', 'Acertos', 'Objetiva', 'Redação', 'Nota final', 'Situação', 'Decisão da bolsa', 'Desempate']
     const list = rows.filter(r => !grade || r.c.grade === grade)
     const data = list.map(r => [r.c.grade, r.pos ?? '', r.c.number, candName(r.c), r.c.responsible_name ?? '', r.c.phone ?? '', r.hits ?? '', r.obj ?? '', r.essay ?? '', r.final ?? '',
-      r.c.duplicate_of ? 'Inscrição repetida' : r.c.present === false ? 'Faltou' : r.final == null ? 'Sem nota' : 'Classificado', decLabel(r.dec)])
+      r.c.duplicate_of ? 'Inscrição repetida' : r.c.present === false ? 'Faltou' : r.final == null ? 'Sem nota' : 'Classificado', decLabel(r.dec), r.tieBy ? tieLabel(r.tieBy, subjects) : r.tieTotal ? 'Empate total' : ''])
     const csv = [hdr, ...data].map(l => l.map(v => `"${String(v).replace(/"/g, '""')}"`).join(';')).join('\n')
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv' }))
     a.download = `ranking-${contest.public_slug || 'concurso'}${grade ? '-' + slugify(grade) : ''}.csv`; a.click()
@@ -139,7 +139,7 @@ export default function ConcursoResultados({ contest, cands, onChanged }: { cont
       const list = rows.filter(r => r.c.grade === g && r.pos != null && (!onlyApproved || r.dec?.status === 'granted' || r.dec?.status === 'waitlist'))
       if (!list.length) return ''
       const hasE = essayFor(contest, g).enabled
-      return `<h2>${esc(g)}</h2><table><thead><tr><th>Pos.</th><th>Insc.</th><th style="text-align:left">Aluno</th><th>Acertos</th><th>Objetiva</th>${hasE ? '<th>Redação</th>' : ''}<th>Nota final</th><th>Decisão</th></tr></thead><tbody>${list.map(r => `<tr><td>${r.pos}º</td><td>${r.c.number}</td><td style="text-align:left">${esc(candName(r.c))}</td><td>${r.hits ?? '-'}</td><td>${r.obj ?? '-'}</td>${hasE ? `<td>${r.essay ?? '-'}</td>` : ''}<td><b>${r.final}</b></td><td>${esc(decLabel(r.dec))}</td></tr>`).join('')}</tbody></table>${rows.filter(r => r.c.grade === g && r.pos == null && !isAbsent(r.c)).length ? `<div class="sub">Sem nota lançada: ${rows.filter(r => r.c.grade === g && r.pos == null && !isAbsent(r.c)).map(r => esc(candName(r.c)) + ' (' + r.c.number + ')').join(', ')}</div>` : ''}${rows.filter(r => r.c.grade === g && isAbsent(r.c)).length ? `<div class="sub">Faltaram: ${rows.filter(r => r.c.grade === g && isAbsent(r.c)).map(r => esc(candName(r.c)) + ' (' + r.c.number + ')').join(', ')}</div>` : ''}`
+      return `<h2>${esc(g)}</h2><table><thead><tr><th>Pos.</th><th>Insc.</th><th style="text-align:left">Aluno</th><th>Acertos</th><th>Objetiva</th>${hasE ? '<th>Redação</th>' : ''}<th>Nota final</th><th>Decisão</th><th>Desempate</th></tr></thead><tbody>${list.map(r => `<tr><td>${r.pos}º</td><td>${r.c.number}</td><td style="text-align:left">${esc(candName(r.c))}</td><td>${r.hits ?? '-'}</td><td>${r.obj ?? '-'}</td>${hasE ? `<td>${r.essay ?? '-'}</td>` : ''}<td><b>${r.final}</b></td><td>${esc(decLabel(r.dec))}</td><td>${r.tieBy ? 'Empate · ' + esc(tieLabel(r.tieBy, subjects)) : r.tieTotal ? 'Empate total' : ''}</td></tr>`).join('')}</tbody></table>${rows.filter(r => r.c.grade === g && r.pos == null && !isAbsent(r.c)).length ? `<div class="sub">Sem nota lançada: ${rows.filter(r => r.c.grade === g && r.pos == null && !isAbsent(r.c)).map(r => esc(candName(r.c)) + ' (' + r.c.number + ')').join(', ')}</div>` : ''}${rows.filter(r => r.c.grade === g && isAbsent(r.c)).length ? `<div class="sub">Faltaram: ${rows.filter(r => r.c.grade === g && isAbsent(r.c)).map(r => esc(candName(r.c)) + ' (' + r.c.number + ')').join(', ')}</div>` : ''}`
     }).join('')
     w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Ranking — ${esc(contest.name)}</title><style>@page{size:A4;margin:14mm}body{font-family:Arial,sans-serif;color:#000;font-size:11pt}h1{font-size:16pt;margin:0}h2{font-size:13pt;margin:16px 0 6px;border-bottom:2px solid ${esc(contest.print_color || BRAND.primary)};padding-bottom:3px}table{width:100%;border-collapse:collapse;font-size:10pt;break-inside:auto}th,td{border:1px solid #999;padding:3px 6px;text-align:center}th{background:#eee}tr{break-inside:avoid}.sub{color:#444;font-size:10pt;margin:2px 0 8px}</style></head><body><h1>${esc(school?.name ?? '')} — ${esc(contest.name)}</h1><div class="sub">Ranking por série · uso da coordenação${published ? '' : ' · resultado ainda não divulgado'}</div>${body || '<p>Sem notas lançadas.</p>'}<script>setTimeout(()=>window.print(),400)</script></body></html>`)
     w.document.close()
@@ -230,7 +230,7 @@ export default function ConcursoResultados({ contest, cands, onChanged }: { cont
 
       {view === 'bolsas' && <>
       <CriteriosDesempate contest={contest} subjects={subjects} rules={rules} waitlistSize={waitlistSize} onChanged={onChanged} flash={flash} />
-      <PlanoBolsas contest={contest} rows={rows} rules={rules} waitlistSize={waitlistSize} onChanged={onChanged} flash={flash} reload={load} />
+      <PlanoBolsas contest={contest} rows={rows} rules={rules} subjects={subjects} waitlistSize={waitlistSize} onChanged={onChanged} flash={flash} reload={load} />
 
       </>}
 
@@ -313,7 +313,7 @@ export default function ConcursoResultados({ contest, cands, onChanged }: { cont
 
 
 // O que o pai enxerga na página de resultado. Cada item só aparece depois da etapa em que é liberado; aqui você escolhe se ele aparece ou não.
-type VisKey = 'questions' | 'objective' | 'annulment' | 'card_scan' | 'essay' | 'essay_scan' | 'final' | 'position' | 'scholarship'
+type VisKey = 'questions' | 'objective' | 'annulment' | 'card_scan' | 'essay' | 'essay_scan' | 'final' | 'position' | 'tiebreak' | 'scholarship'
 const VIS_GROUPS: { etapa: string; items: [VisKey, string, string][] }[] = [
   { etapa: 'Etapa 1 · gabarito', items: [
     ['objective', 'Acertos e nota da prova objetiva', 'Ex.: 31/40 · 77,5 de 100'],
@@ -328,6 +328,7 @@ const VIS_GROUPS: { etapa: string; items: [VisKey, string, string][] }[] = [
   ] },
   { etapa: 'Etapa 3 · decisão', items: [
     ['position', 'Colocação na série', 'Ex.: 3º lugar de 38'],
+    ['tiebreak', 'Aviso de empate e desempate', 'Ex.: empate na nota final, desempate por acertos em Língua Portuguesa'],
     ['scholarship', 'Resultado da bolsa', 'Parabéns, bolsa de X% / lista de espera / sem bolsa'],
   ] },
 ]
