@@ -5,7 +5,8 @@ import { BRAND } from '../../lib/brand'
 import AnulacaoQuestoes from './ConcursoAnulacao'
 import Contestacoes from './ConcursoContestacoes'
 import PlanoBolsas from './ConcursoBolsas'
-import { db, essayFor, finalScore, GRADES, slugify, isAbsent, type Candidate, type Contest, type Decision, type Essay, candName } from '../../lib/concurso'
+import CriteriosDesempate from './ConcursoDesempate'
+import { db, essayFor, finalScore, GRADES, slugify, isAbsent, rankPool, tiebreakOf, tieLabel, type Candidate, type Contest, type Decision, type Essay, type Subject, candName } from '../../lib/concurso'
 
 const card: React.CSSProperties = { background: '#fff', border: `1px solid ${BRAND.line}`, borderRadius: 16, padding: 16 }
 const sel: React.CSSProperties = { border: `1px solid ${BRAND.line}`, borderRadius: 10, padding: '7px 9px', fontSize: 13.5, fontFamily: 'inherit', color: BRAND.ink, background: '#fff' }
@@ -13,11 +14,11 @@ const btn = (primary = false): React.CSSProperties => ({
   display: 'inline-flex', gap: 6, alignItems: 'center', justifyContent: 'center', padding: '9px 14px', borderRadius: 12, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit', fontSize: 13.5,
   border: primary ? 0 : `1px solid ${BRAND.line}`, background: primary ? `linear-gradient(135deg, ${BRAND.primary}, ${BRAND.primaryDark})` : '#fff', color: primary ? '#fff' : BRAND.ink,
 })
-type Res = { candidate_id: string; score: number; total: number }
+type Res = { candidate_id: string; score: number; total: number; by_subject?: Record<string, { hits: number; total: number }> | null }
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!))
 const waLink = (phone: string, text: string) => { let d = phone.replace(/\D/g, ''); if (d.length <= 11) d = '55' + d; return `https://wa.me/${d}?text=${encodeURIComponent(text)}` }
 const decKey = (d?: Decision) => !d ? 'pending' : d.status === 'granted' ? `p:${d.scholarship_pct}` : d.status
-const decLabel = (d?: Decision) => !d || d.status === 'pending' ? 'Sem decisão' : d.status === 'granted' ? `Bolsa ${d.scholarship_pct}%` : d.status === 'waitlist' ? 'Lista de espera' : 'Sem bolsa'
+const decLabel = (d?: Decision) => !d || d.status === 'pending' ? 'Sem decisão' : d.status === 'granted' ? `Bolsa ${d.scholarship_pct}%` : d.status === 'waitlist' ? `Lista de espera${d.waitlist_pos ? ` · ${d.waitlist_pos}º` : ''}` : 'Não classificado'
 
 const VIEW_HINT = {
   ranking: 'Veja a nota e a posição de cada aluno e escolha a decisão da bolsa. Quem faltou não entra no ranking.',
@@ -28,6 +29,7 @@ const VIEW_HINT = {
 
 export default function ConcursoResultados({ contest, cands, onChanged }: { contest: Contest; cands: Candidate[]; onChanged: () => void }) {
   const [results, setResults] = useState<Res[]>([])
+  const [subjects, setSubjects] = useState<Subject[]>([])
   const [essays, setEssays] = useState<Essay[]>([])
   const [decs, setDecs] = useState<Decision[]>([])
   const [school, setSchool] = useState<{ name: string; logo_url: string | null } | null>(null)
@@ -38,39 +40,44 @@ export default function ConcursoResultados({ contest, cands, onChanged }: { cont
   const [confirmPub, setConfirmPub] = useState<number | null>(null)
   const [view, setView] = useState<'ranking' | 'bolsas' | 'contest' | 'divulgar'>('ranking')
   const [appealsPending, setAppealsPending] = useState(0)
+  const [picked, setPicked] = useState<Set<string>>(new Set())
+  const [bulk, setBulk] = useState('')
   const link = contest.public_slug ? `${window.location.origin}/bolsas/${contest.public_slug}/resultado` : ''
 
   const load = useCallback(async () => {
     db.from('contest_appeals').select('id', { count: 'exact', head: true }).eq('contest_id', contest.id).eq('status', 'pending').then(({ count }: any) => setAppealsPending(count ?? 0))
-    const [r, e, d, i] = await Promise.all([
-      db.from('contest_results').select('candidate_id,score,total').eq('contest_id', contest.id),
+    const [r, e, d, i, sb] = await Promise.all([
+      db.from('contest_results').select('candidate_id,score,total,by_subject').eq('contest_id', contest.id),
       db.from('contest_essays').select('*').eq('contest_id', contest.id),
       db.from('contest_decisions').select('*').eq('contest_id', contest.id),
       db.from('institutions').select('name, logo_url').eq('id', contest.institution_id).maybeSingle(),
+      db.from('contest_subjects').select('id,name,position,contest_id').eq('contest_id', contest.id).order('position'),
     ])
-    setResults(r.data ?? []); setEssays(e.data ?? []); setDecs(d.data ?? []); setSchool(i.data)
+    setSubjects(sb.data ?? []); setResults(r.data ?? []); setEssays(e.data ?? []); setDecs(d.data ?? []); setSchool(i.data)
   }, [contest.id, contest.institution_id])
   useEffect(() => { load() }, [load])
   useEffect(() => { if (link) QRCode.toDataURL(link, { margin: 1, width: 360 }).then(setQr) }, [link])
   const flash = (m: string) => { setMsg(m); setTimeout(() => setMsg(''), 5000) }
 
+  const rules = useMemo(() => tiebreakOf(contest.result_rules, subjects), [contest.result_rules, subjects])
   const rows = useMemo(() => {
     const all = cands.map(c => {
       const res = results.find(r => r.candidate_id === c.id)
       const abs = isAbsent(c)
       const f = abs ? { ...finalScore(contest, c.grade, null, null), pending: false } : finalScore(contest, c.grade, res, essays.find(e => e.candidate_id === c.id))
-      return { c, ...f, hits: !abs && res ? `${res.score}/${res.total}` : null, dec: decs.find(d => d.candidate_id === c.id) }
+      const subj: Record<string, number> = {}
+      if (!abs && res?.by_subject) Object.entries(res.by_subject).forEach(([id, v]) => { subj[id] = v.hits })
+      return { c, ...f, subj, hits: !abs && res ? `${res.score}/${res.total}` : null, dec: decs.find(d => d.candidate_id === c.id) }
     })
-    const out: ((typeof all)[number] & { pos: number | null })[] = []
+    const out: ((typeof all)[number] & { pos: number | null; tieBy: string | null; tieTotal: boolean })[] = []
     for (const g of contest.grades.length ? contest.grades : GRADES) {
       const list = all.filter(x => x.c.grade === g)
-      const ranked = list.filter(x => x.final != null).sort((a, b) => (b.final! - a.final!) || (b.obj ?? 0) - (a.obj ?? 0) || a.c.number - b.c.number)
-      let pos = 0, last: number | null = null
-      ranked.forEach((x, i) => { if (x.final !== last) { pos = i + 1; last = x.final }; out.push({ ...x, pos }) })
-      list.filter(x => x.final == null).forEach(x => out.push({ ...x, pos: null }))
+      rankPool(list.filter(x => x.final != null), rules).forEach(x => out.push(x))
+      list.filter(x => x.final == null).forEach(x => out.push({ ...x, pos: null, tieBy: null, tieTotal: false }))
     }
     return out
-  }, [cands, results, essays, decs, contest])
+  }, [cands, results, essays, decs, contest, rules])
+  const waitlistSize = contest.result_rules?.waitlist_size ?? 4
   const shown = rows.filter(r => !grade || r.c.grade === grade)
   const absentN = rows.filter(r => isAbsent(r.c)).length
   const missing = rows.filter(r => r.final == null && !isAbsent(r.c)).length
@@ -80,13 +87,37 @@ export default function ConcursoResultados({ contest, cands, onChanged }: { cont
 
   const setDecision = async (candId: string, value: string) => {
     const base = { institution_id: contest.institution_id, contest_id: contest.id, candidate_id: candId, decided_at: new Date().toISOString() }
-    const row = value.startsWith('p:') ? { ...base, status: 'granted', scholarship_pct: Number(value.slice(2)) } : { ...base, status: value, scholarship_pct: null }
+    const r0 = rows.find(x => x.c.id === candId)
+    const pos = r0?.pos != null ? { position: r0.pos, position_of: rows.filter(x => x.c.grade === r0.c.grade && x.pos != null).length } : {}
+    const wl = Math.max(0, ...rows.filter(x => x.dec?.status === 'waitlist' && x.c.id !== candId).map(x => x.dec?.waitlist_pos ?? 0)) + 1
+    const row = value.startsWith('p:') ? { ...base, ...pos, status: 'granted', scholarship_pct: Number(value.slice(2)), waitlist_pos: null } : { ...base, ...pos, status: value, scholarship_pct: null, waitlist_pos: value === 'waitlist' ? (r0?.dec?.waitlist_pos ?? wl) : null }
     const { error } = await db.from('contest_decisions').upsert(row, { onConflict: 'contest_id,candidate_id' })
     if (error) flash('Não foi possível salvar: ' + error.message); else { flash('Decisão salva.'); load() }
+  }
+  const bulkApply = async () => {
+    if (!bulk || picked.size === 0) return
+    const base = { institution_id: contest.institution_id, contest_id: contest.id, decided_at: new Date().toISOString() }
+    const chosen = rows.filter(r => picked.has(r.c.id) && r.final != null)
+    const poolN = (g: string) => rows.filter(r => r.c.grade === g && r.pos != null).length
+    let wl = Math.max(0, ...rows.filter(r => r.dec?.status === 'waitlist' && !picked.has(r.c.id)).map(r => r.dec?.waitlist_pos ?? 0))
+    const up = chosen.map(r => {
+      const pos = r.pos != null ? { position: r.pos, position_of: poolN(r.c.grade) } : {}
+      if (bulk.startsWith('p:')) return { ...base, ...pos, candidate_id: r.c.id, status: 'granted', scholarship_pct: Number(bulk.slice(2)), waitlist_pos: null }
+      if (bulk === 'waitlist') return { ...base, ...pos, candidate_id: r.c.id, status: 'waitlist', scholarship_pct: null, waitlist_pos: ++wl }
+      return { ...base, ...pos, candidate_id: r.c.id, status: bulk, scholarship_pct: null, waitlist_pos: null }
+    })
+    if (!up.length) return flash('Nenhum dos selecionados tem nota.')
+    const { error } = await db.from('contest_decisions').upsert(up, { onConflict: 'contest_id,candidate_id' })
+    if (error) return flash('Não foi possível salvar: ' + error.message)
+    flash(`${up.length} ${up.length === 1 ? 'aluno atualizado' : 'alunos atualizados'}.`); setPicked(new Set()); setBulk(''); load()
   }
   const stage = published ? Math.max(1, contest.release_stage ?? 0) : 0
   const setStage = async (n: number) => {
     setBusy(true); setConfirmPub(null)
+    if (n >= 3) { // grava a colocação já com o desempate, para a página dos pais mostrar a mesma posição
+      const sync = rows.filter(r => r.dec && r.pos != null).map(r => ({ institution_id: contest.institution_id, contest_id: contest.id, candidate_id: r.c.id, status: r.dec!.status, scholarship_pct: r.dec!.scholarship_pct, waitlist_pos: r.dec!.waitlist_pos ?? null, decided_at: new Date().toISOString(), position: r.pos, position_of: rows.filter(x => x.c.grade === r.c.grade && x.pos != null).length }))
+      if (sync.length) await db.from('contest_decisions').upsert(sync, { onConflict: 'contest_id,candidate_id' })
+    }
     const { error } = await db.from('contests').update({ release_stage: n, status: n >= 1 ? 'published' : 'closed' }).eq('id', contest.id)
     setBusy(false); if (error) flash('Erro: ' + error.message); else { flash(n === 0 ? 'Divulgação retirada. Ninguém vê mais nada.' : `Etapa ${n} liberada. As famílias já podem consultar.`); onChanged() }
   }
@@ -124,7 +155,7 @@ export default function ConcursoResultados({ contest, cands, onChanged }: { cont
       {msg && <div role="status" style={{ position: 'fixed', left: '50%', bottom: 24, transform: 'translateX(-50%)', zIndex: 200, maxWidth: 'min(520px, calc(100vw - 24px))', background: BRAND.ink, color: '#fff', borderRadius: 14, padding: '12px 18px', fontSize: 14.5, fontWeight: 700, boxShadow: '0 14px 40px -12px rgba(0,0,0,.5)' }}>{msg}</div>}
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-        {([['ranking', 'Ranking'], ['bolsas', 'Bolsas'], ['contest', 'Contestações'], ['divulgar', 'Divulgar']] as [typeof view, string][]).map(([k, l]) => {
+        {([['ranking', 'Ranking'], ['bolsas', 'Bolsas'], ['contest', 'Contestações'], ['divulgar', 'Lançar resultado']] as [typeof view, string][]).map(([k, l]) => {
           const on = view === k
           return (
             <button key={k} type="button" role="tab" aria-selected={on} onClick={() => setView(k)}
@@ -147,30 +178,48 @@ export default function ConcursoResultados({ contest, cands, onChanged }: { cont
         <select style={sel} value={grade} onChange={e => setGrade(e.target.value)}><option value="">Todas as séries</option>{(contest.grades.length ? contest.grades : GRADES).map(g => <option key={g}>{g}</option>)}</select>
         <button style={btn()} onClick={printRanking}>Imprimir lista (PDF)</button>
         <button style={btn()} onClick={exportRanking}>Baixar planilha</button>
+        <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 13.5, fontWeight: 700, color: BRAND.ink }}>
+          <input type="checkbox" style={{ width: 20, height: 20, accentColor: BRAND.primary }} checked={shown.filter(r => r.final != null).length > 0 && shown.filter(r => r.final != null).every(r => picked.has(r.c.id))} onChange={e => setPicked(e.target.checked ? new Set(shown.filter(r => r.final != null).map(r => r.c.id)) : new Set())} />
+          Selecionar todos{grade ? ` de ${grade}` : ''}
+        </label>
       </div>
+      {picked.size > 0 && (
+        <div style={{ position: 'sticky', top: 8, zIndex: 20, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', background: BRAND.ink, color: '#fff', borderRadius: 14, padding: '10px 12px', boxShadow: '0 14px 30px -14px rgba(0,0,0,.5)' }}>
+          <b style={{ fontSize: 14 }}>{picked.size} {picked.size === 1 ? 'selecionado' : 'selecionados'}</b>
+          <select style={{ ...sel, flex: '1 1 160px', minWidth: 0 }} value={bulk} onChange={e => setBulk(e.target.value)} aria-label="Decisão para os selecionados">
+            <option value="">Escolher decisão…</option>
+            {contest.scholarship_tiers.map(t => <option key={t.label} value={`p:${t.percent}`}>Bolsa {t.label}</option>)}
+            <option value="waitlist">Lista de espera</option><option value="denied">Não classificado</option><option value="pending">Sem decisão</option>
+          </select>
+          <button style={btn(true)} disabled={!bulk} onClick={bulkApply}>Aplicar</button>
+          <button style={{ ...btn(), padding: '9px 12px' }} onClick={() => setPicked(new Set())}>Limpar</button>
+        </div>
+      )}
 
       <div style={{ ...card, padding: 0, overflow: 'hidden' }}>
         {shown.length === 0 && <div style={{ padding: 16, fontSize: 14, color: BRAND.muted }}>Nenhum inscrito.</div>}
         {shown.map((r, i) => (
           <div key={r.c.id} style={{ padding: '12px 14px', borderTop: i ? `1px solid ${BRAND.line}` : 0, display: 'grid', gap: 8 }}>
             <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+              <input type="checkbox" disabled={r.final == null} checked={picked.has(r.c.id)} onChange={e => setPicked(p => { const n = new Set(p); e.target.checked ? n.add(r.c.id) : n.delete(r.c.id); return n })} aria-label={`Selecionar ${r.c.student_name}`} style={{ width: 22, height: 22, accentColor: BRAND.primary, flex: 'none' }} />
               <div style={{ width: 38, fontWeight: 800, fontSize: 16, color: BRAND.primaryDark, flex: 'none' }}>{r.pos != null ? `${r.pos}º` : '—'}</div>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontWeight: 700, color: BRAND.ink, fontSize: 14.5 }}>{candName(r.c)}</div>
-                <div style={{ fontSize: 12.5, color: BRAND.muted }}>nº {r.c.number} · {r.c.grade}</div>
+                <div style={{ fontSize: 12.5, color: BRAND.muted }}>nº {r.c.number} · {r.c.grade}{r.tieBy && <b style={{ color: '#92400E' }}> · desempate: {tieLabel(r.tieBy, subjects)}</b>}{r.tieTotal && <b style={{ color: '#B91C1C' }}> · empate total</b>}</div>
               </div>
               <div style={{ textAlign: 'right', flex: 'none' }}>
                 <div style={{ fontWeight: 800, fontSize: 18, color: BRAND.ink, lineHeight: 1 }}>{r.final ?? '-'}</div>
                 <div style={{ fontSize: 11.5, color: BRAND.muted }}>nota final</div>
               </div>
             </div>
-            <div style={{ fontSize: 13, color: BRAND.muted, paddingLeft: 48 }}>{isAbsent(r.c) ? <b style={{ color: '#B91C1C' }}>Faltou, não fez a prova</b> : <>{r.hits ? <b style={{ color: BRAND.ink }}>{r.hits} acertos</b> : 'Sem cartão lido'} · Objetiva {r.obj ?? '-'}{r.hasEssay ? ` · Redação ${r.essay ?? 'pendente'}` : ''}</>}</div>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', paddingLeft: 48 }}>
+            <div style={{ fontSize: 13, color: BRAND.muted, paddingLeft: 66 }}>{isAbsent(r.c) ? <b style={{ color: '#B91C1C' }}>Faltou, não fez a prova</b> : <>{r.hits ? <b style={{ color: BRAND.ink }}>{r.hits} acertos</b> : 'Sem cartão lido'} · Objetiva {r.obj ?? '-'}{r.hasEssay ? ` · Redação ${r.essay ?? 'pendente'}` : ''}</>}</div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', paddingLeft: 66 }}>
               <select style={{ ...sel, flex: '1 1 150px', minWidth: 0 }} value={decKey(r.dec)} disabled={r.final == null} onChange={e => setDecision(r.c.id, e.target.value)} aria-label={`Decisão para ${r.c.student_name}`}>
                 <option value="pending">Sem decisão</option>
                 {contest.scholarship_tiers.map(t => <option key={t.label} value={`p:${t.percent}`}>Bolsa {t.label}</option>)}
-                <option value="waitlist">Lista de espera</option><option value="denied">Sem bolsa</option>
+                <option value="waitlist">Lista de espera</option><option value="denied">Não classificado</option>
               </select>
+              {r.dec?.status === 'waitlist' && r.dec.waitlist_pos != null && <span style={{ alignSelf: 'center', fontSize: 12.5, fontWeight: 800, color: '#92400E', background: '#FEF3C7', borderRadius: 99, padding: '3px 10px' }}>{r.dec.waitlist_pos}º da lista</span>}
               {published && r.c.phone && <a style={{ ...btn(), textDecoration: 'none', padding: '7px 12px', fontSize: 12.5 }} target="_blank" rel="noreferrer" href={waLink(r.c.phone, `Olá, ${r.c.responsible_name}! O resultado do ${contest.name} já está disponível. Para ver o de ${r.c.student_name}, acesse ${link} e informe o número da inscrição (${r.c.number}) e a data de nascimento do aluno.`)}>Avisar no WhatsApp</a>}
             </div>
           </div>
@@ -179,7 +228,8 @@ export default function ConcursoResultados({ contest, cands, onChanged }: { cont
       </>}
 
       {view === 'bolsas' && <>
-      <PlanoBolsas contest={contest} rows={rows} onChanged={onChanged} flash={flash} reload={load} />
+      <CriteriosDesempate contest={contest} subjects={subjects} rules={rules} waitlistSize={waitlistSize} onChanged={onChanged} flash={flash} />
+      <PlanoBolsas contest={contest} rows={rows} rules={rules} waitlistSize={waitlistSize} onChanged={onChanged} flash={flash} reload={load} />
 
       </>}
 
@@ -189,6 +239,25 @@ export default function ConcursoResultados({ contest, cands, onChanged }: { cont
       </>}
 
       {view === 'divulgar' && <>
+      {(() => {
+        const totalTies = rows.filter(r => r.tieTotal).length
+        const items: [boolean, string][] = [
+          [missing === 0, missing === 0 ? 'Todos os presentes têm nota lançada' : `${missing} sem nota lançada (corrija na aba Correção)`],
+          [essayPending === 0, essayPending === 0 ? 'Redações corrigidas' : `${essayPending} redações por corrigir`],
+          [appealsPending === 0, appealsPending === 0 ? 'Nenhuma contestação aguardando' : `${appealsPending} contestações aguardando resposta`],
+          [totalTies === 0, totalTies === 0 ? 'Sem empate que o desempate não resolva' : `${totalTies} alunos em empate total (confira o ranking)`],
+          [undecided === 0, undecided === 0 ? 'Todos têm decisão (bolsa, lista de espera ou não classificado)' : `${undecided} sem decisão (use Bolsas > Gravar e completar a lista)`],
+        ]
+        const ok = items.every(i => i[0])
+        return (
+          <div style={{ ...card, borderColor: ok ? '#A7F3D0' : '#FCD34D' }}>
+            <div style={{ fontWeight: 800, fontSize: 16, color: BRAND.ink }}>{ok ? 'Pronto para lançar' : 'Antes de lançar'}</div>
+            <div style={{ display: 'grid', gap: 4, marginTop: 8 }}>
+              {items.map(([good, t]) => <div key={t} style={{ fontSize: 13.5, color: good ? '#047857' : '#B45309', fontWeight: 700 }}>{good ? '✓' : '!'} {t}</div>)}
+            </div>
+          </div>
+        )
+      })()}
       <div style={card}>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
           <div style={{ fontWeight: 800, fontSize: 16, color: BRAND.ink, flex: 1 }}>Divulgação do resultado</div>

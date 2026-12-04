@@ -18,11 +18,12 @@ export type Contest = { id: string; institution_id: string; name: string; year: 
   email_auto_confirm: boolean; email_confirmation: { subject?: string; body?: string }
   scholarship_plan?: ScholarshipPlan | null
   appeals_open?: boolean; appeals_deadline?: string | null
+  result_rules?: ResultRules
   result_visibility?: Partial<Record<'questions' | 'objective' | 'essay' | 'final' | 'position' | 'scholarship' | 'annulment' | 'card_scan' | 'essay_scan', boolean>>
   essay_rubric: { id: string; name: string; max: number }[]; essay_weight: number; scholarship_tiers: { label: string; percent: number }[]
   cover_instructions?: string | null; edital_path?: string | null; take_home: { message?: string; image?: string | null; qr_url?: string; qr_label?: string } | null }
 export type Essay = { id: string; candidate_id: string; scan_path: string | null; scores: Record<string, number>; total: number | null; max_total: number | null; annulled: boolean; note: string | null; graded_by?: string | null; graded_at?: string | null }
-export type Decision = { id: string; candidate_id: string; scholarship_pct: number | null; status: 'pending' | 'granted' | 'waitlist' | 'denied'; note: string | null }
+export type Decision = { id: string; candidate_id: string; scholarship_pct: number | null; status: 'pending' | 'granted' | 'waitlist' | 'denied'; note: string | null; position?: number | null; position_of?: number | null; waitlist_pos?: number | null }
 export type ExtraField = { id: string; label: string; type: 'text' | 'select'; options?: string[]; required?: boolean }
 export type Candidate = { id: string; contest_id: string; lead_id: string | null; number: number; student_name: string; grade: string; responsible_name: string; phone: string; email: string | null; origin_school: string | null; answers: Record<string, string>; created_at: string; version: string | null; birth_date: string | null; student_cpf: string | null; room_id?: string | null; present?: boolean | null; avulso?: boolean; duplicate_of?: string | null }
 export type Room = { id: string; institution_id: string; contest_id: string; name: string; capacity: number; grade: string | null; position: number }
@@ -158,4 +159,59 @@ export function defaultSegments(grades: string[]): ScholarshipPlan['groups'] {
   const m = new Map<string, string[]>()
   ;[...grades].sort((a, b) => order(a) - order(b)).forEach(g => { const n = segmentOfGrade(g); m.set(n, [...(m.get(n) ?? []), g]) })
   return [...m].map(([name, gs], i) => ({ id: 'seg' + (i + 1), name, grades: gs }))
+}
+
+
+// ── Desempate e lista de espera (cada escola define o seu edital) ──
+// Critérios em ordem: 'essay' (nota da redação), 'subject:<id da matéria>' (acertos), 'age' (menor idade).
+export type TieRule = { key: string; on: boolean }
+export type ResultRules = { tiebreak?: TieRule[]; waitlist_size?: number }
+export const defaultTiebreak = (subjects: { id: string; name: string }[]): TieRule[] => {
+  const find = (re: RegExp) => subjects.find(x => re.test(x.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '')))
+  const lp = find(/portugu/i), mat = find(/matem/i)
+  return [
+    { key: 'essay', on: true },
+    ...(lp ? [{ key: 'subject:' + lp.id, on: true }] : []),
+    ...(mat ? [{ key: 'subject:' + mat.id, on: true }] : []),
+    { key: 'age', on: true },
+  ]
+}
+// Junta o que a escola salvou com as matérias atuais (matéria nova entra no fim, desligada).
+export const tiebreakOf = (rules: ResultRules | undefined, subjects: { id: string; name: string }[]): TieRule[] => {
+  const saved = rules?.tiebreak
+  if (!saved?.length) return defaultTiebreak(subjects)
+  const valid = saved.filter(r => r.key === 'essay' || r.key === 'age' || subjects.some(x => 'subject:' + x.id === r.key))
+  const missing = [{ key: 'essay' }, ...subjects.map(x => ({ key: 'subject:' + x.id })), { key: 'age' }].filter(m => !valid.some(v => v.key === m.key)).map(m => ({ key: m.key, on: false }))
+  return [...valid, ...missing]
+}
+export const tieLabel = (key: string, subjects: { id: string; name: string }[]) =>
+  key === 'essay' ? 'nota da redação' : key === 'age' ? 'menor idade' : `acertos em ${subjects.find(x => 'subject:' + x.id === key)?.name ?? 'matéria'}`
+
+export type RankIn = { c: { number: number; birth_date: string | null }; final: number | null; essay: number | null; subj: Record<string, number> }
+const keyValue = (r: RankIn, key: string): number | null =>
+  key === 'essay' ? r.essay : key === 'age' ? (r.c.birth_date ? new Date(r.c.birth_date + 'T12:00:00').getTime() : null) : (r.subj[key.slice(8)] ?? null)
+// Primeiro critério que separa os dois (null = continuam empatados em tudo).
+export function tieDecider(a: RankIn, b: RankIn, keys: TieRule[]): string | null {
+  for (const k of keys) { if (!k.on) continue; const x = keyValue(a, k.key), y = keyValue(b, k.key); if (x != null && y != null && x !== y) return k.key }
+  return null
+}
+// Ordena (nota final, depois os critérios) e dá a colocação; só divide colocação quem empata em tudo.
+export function rankPool<T extends RankIn>(pool: T[], keys: TieRule[]): (T & { pos: number; tieBy: string | null; tieTotal: boolean })[] {
+  const cmp = (a: T, b: T) => {
+    const f = (b.final ?? -1) - (a.final ?? -1); if (f) return f
+    const d = tieDecider(a, b, keys)
+    if (d) { const x = keyValue(a, d)!, y = keyValue(b, d)!; return y - x }
+    return a.c.number - b.c.number
+  }
+  const sorted = [...pool].filter(r => r.final != null).sort(cmp)
+  const same = (a: T, b: T) => a.final === b.final && tieDecider(a, b, keys) == null
+  let pos = 0
+  return sorted.map((r, i) => {
+    if (i === 0 || !same(sorted[i - 1], r)) pos = i + 1
+    const prev = sorted[i - 1], next = sorted[i + 1]
+    const withPrev = prev && prev.final === r.final, withNext = next && next.final === r.final
+    const other = withPrev ? prev : withNext ? next : null
+    const by = other ? tieDecider(r, other, keys) : null
+    return { ...r, pos, tieBy: by, tieTotal: !!other && by == null }
+  })
 }
