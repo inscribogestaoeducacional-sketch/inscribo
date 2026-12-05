@@ -165,7 +165,7 @@ export function defaultSegments(grades: string[]): ScholarshipPlan['groups'] {
 // ── Desempate e lista de espera (cada escola define o seu edital) ──
 // Critérios em ordem: 'essay' (nota da redação), 'subject:<id da matéria>' (acertos), 'age' (menor idade).
 export type TieRule = { key: string; on: boolean }
-export type ResultRules = { tiebreak?: TieRule[]; waitlist_size?: number }
+export type ResultRules = { tiebreak?: TieRule[]; waitlist_size?: number; denied_whatsapp?: string; denied_message?: string }
 export const defaultTiebreak = (subjects: { id: string; name: string }[]): TieRule[] => {
   const find = (re: RegExp) => subjects.find(x => re.test(x.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '')))
   const lp = find(/portugu/i), mat = find(/matem/i)

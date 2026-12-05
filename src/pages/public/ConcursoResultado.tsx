@@ -10,7 +10,7 @@ const ST: Record<string, { t: string; bg: string; fg: string }> = {
 }
 
 type Info = { name: string; year: number; school_name: string; logo_url: string | null; primary_color: string | null }
-type Res = { ok: boolean; error?: string; not_released?: boolean; student_name?: string; grade?: string; number?: number; contest?: string; hits?: number; total?: number; objective?: number | null; essay?: number | null; has_essay?: boolean; final?: number | null; decision?: string | null; scholarship_pct?: number | null; stage?: number; position?: number | null; position_of?: number | null; waitlist_pos?: number | null; tie_note?: string | null; questions?: Q[]; corrected?: boolean; absent?: boolean; vis?: { questions?: boolean; objective?: boolean; essay?: boolean; final?: boolean; position?: boolean; scholarship?: boolean } }
+type Res = { ok: boolean; error?: string; not_released?: boolean; student_name?: string; grade?: string; number?: number; contest?: string; hits?: number; total?: number; objective?: number | null; essay?: number | null; has_essay?: boolean; final?: number | null; decision?: string | null; scholarship_pct?: number | null; stage?: number; position?: number | null; position_of?: number | null; waitlist_pos?: number | null; tie_note?: string | null; denied_whatsapp?: string | null; denied_message?: string | null; questions?: Q[]; corrected?: boolean; absent?: boolean; vis?: { questions?: boolean; objective?: boolean; essay?: boolean; final?: boolean; position?: boolean; scholarship?: boolean } }
 type Q = { n: number; subject: string | null; mine: string | null; correct: string; status: 'hit' | 'miss' | 'blank' | 'annulled'; mode?: string | null; statement: string; images: string[]; alternatives: string[] }
 const maskDate = (v: string) => { const d = v.replace(/\D/g, '').slice(0, 8); return d.length <= 2 ? d : d.length <= 4 ? `${d.slice(0, 2)}/${d.slice(2)}` : `${d.slice(0, 2)}/${d.slice(2, 4)}/${d.slice(4)}` }
 
@@ -66,7 +66,7 @@ export default function ConcursoResultado() {
   const dec = res?.ok && !res.absent && stage >= 3 && res.vis?.scholarship !== false ? (res.decision ?? 'pending') : null
   const banner = dec === 'granted' ? { bg: '#D1FAE5', fg: '#047857', t: `Parabéns! Bolsa de ${res!.scholarship_pct}%` }
     : dec === 'waitlist' ? { bg: '#FEF3C7', fg: '#B45309', t: res!.waitlist_pos ? `Lista de espera · ${res!.waitlist_pos}º da lista` : 'Lista de espera' }
-    : dec === 'denied' ? { bg: '#F1F5F9', fg: '#475569', t: 'Não classificado neste concurso' }
+    : dec === 'denied' ? { bg: '#F1F5F9', fg: '#475569', t: 'Não contemplado com a bolsa' }
     : { bg: '#E0E7FF', fg: '#3730A3', t: 'Decisão da bolsa em análise' }
 
   return (
@@ -95,6 +95,10 @@ export default function ConcursoResultado() {
             <div style={{ fontSize: 13, color: '#64748B' }}>Inscrição nº {res.number} · {res.grade}</div>
             <div style={{ fontSize: 22, fontWeight: 800, margin: '2px 0 14px' }}>{res.student_name}</div>
             {dec && <div style={{ background: banner.bg, color: banner.fg, borderRadius: 12, padding: '14px 16px', fontWeight: 800, fontSize: 18 }}>{banner.t}</div>}
+            {dec === 'denied' && <div style={{ marginTop: 10, border: '1px solid #E2E8F0', borderRadius: 12, padding: '14px 16px' }}>
+              <div style={{ fontSize: 15, lineHeight: 1.5 }}>{res!.denied_message || `Você não foi contemplado com a bolsa, infelizmente. Mas nós${info?.school_name ? ' do ' + info.school_name : ''} temos uma condição especial para você. Entre em contato com a nossa secretaria pelo WhatsApp.`}</div>
+              {res!.denied_whatsapp && <a href={`https://wa.me/${res!.denied_whatsapp.length <= 11 ? '55' + res!.denied_whatsapp : res!.denied_whatsapp}?text=${encodeURIComponent(`Olá! Sou responsável por ${res!.student_name} (inscrição ${res!.number}) no ${res!.contest}. Gostaria de saber sobre a condição especial.`)}`} target="_blank" rel="noreferrer" style={{ display: 'block', marginTop: 12, textAlign: 'center', background: '#16A34A', color: '#fff', fontWeight: 800, padding: '13px 16px', borderRadius: 12, textDecoration: 'none', fontSize: 16 }}>Falar com a secretaria no WhatsApp</a>}
+            </div>}
             {res.position != null && <div style={{ marginTop: 10, border: '1px solid #E2E8F0', borderRadius: 12, padding: '10px 14px', fontWeight: 800 }}>Colocação: {res.position}º lugar <span style={{ fontWeight: 600, color: '#64748B' }}>de {res.position_of} na {res.grade}</span>{res.tie_note && <div style={{ fontWeight: 600, fontSize: 13.5, color: '#92400E', marginTop: 4 }}>{res.tie_note}</div>}</div>}
             {(() => {
               const showObj = res.vis?.objective !== false && res.objective != null
