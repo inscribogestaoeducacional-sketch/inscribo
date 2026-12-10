@@ -2509,18 +2509,21 @@ export default function AionInboxHub({ institutionId: propInstitutionId, isAionI
 
   const sendPendingFile = async () => {
     if (!pendingFile || !activeId || (!effectiveInstitutionId && !isAionInbox)) return
-    if (pendingFile.size > 20 * 1024 * 1024) {
-      setSendError('Arquivo excede o limite de 20MB.')
+    const bigVideo = pendingFile.type.startsWith('video/') && pendingFile.size > 16 * 1024 * 1024 && pendingFile.size <= 100 * 1024 * 1024
+    if (pendingFile.size > (bigVideo ? 100 : 20) * 1024 * 1024) {
+      setSendError(bigVideo ? 'Arquivo excede o limite de 100MB.' : 'Arquivo excede o limite de 20MB.')
       setPendingFile(null)
       setPendingFilePreview(null)
       return
     }
     setUploadProgress(10)
 
+    // Vídeo acima de 16MB (teto da Meta) vai como documento.
     const mediatype = pendingFile.type.startsWith('image/') ? 'image'
-      : pendingFile.type.startsWith('video/') ? 'video'
+      : pendingFile.type.startsWith('video/') && !bigVideo ? 'video'
       : pendingFile.type.startsWith('audio/') ? 'audio'
       : 'document'
+    if (bigVideo) { setSendError('Vídeo maior que 16MB. Enviando como documento.') }
 
     const fileToSend = mediatype === 'image' ? await compressImage(pendingFile) : pendingFile
     setUploadProgress(30)

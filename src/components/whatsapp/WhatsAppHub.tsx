@@ -3453,7 +3453,13 @@ export default function WhatsAppHub({ institutionId: propInstitutionId, }: Whats
   const sendPendingFile = async () => {
     if (!pendingFile || !activeId || !effectiveInstitutionId) return
 
-    const mediatype = mediaTypeFromMime(pendingFile.type)
+    let mediatype = mediaTypeFromMime(pendingFile.type)
+    // Vídeo acima do teto da Meta (16MB) vai como documento (teto de 100MB): o cliente recebe o arquivo para baixar e assistir.
+    if (mediatype === 'video' && pendingFile.size > MEDIA_SIZE_LIMITS.video && pendingFile.size <= MEDIA_SIZE_LIMITS.document) {
+      mediatype = 'document'
+      setHubToast(`Vídeo maior que ${formatMB(MEDIA_SIZE_LIMITS.video)}MB. Enviando como documento.`)
+      setTimeout(() => setHubToast(null), 5000)
+    }
     const sizeLimit = MEDIA_SIZE_LIMITS[mediatype]
     if (pendingFile.size > sizeLimit) {
       setSendError(`${MEDIA_TYPE_LABELS[mediatype]} podem ter até ${formatMB(sizeLimit)}MB — esse arquivo tem ${formatMB(pendingFile.size)}MB.`)
