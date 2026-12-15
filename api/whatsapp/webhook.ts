@@ -2686,11 +2686,14 @@ async function processCustomFlow(
         if (action.actionType === 'create_lead') {
           const phone  = remoteJid.replace(/@.*/, '')
           const noCode = phone.startsWith('55') ? phone.slice(2) : phone
-          const { data: existing } = await supabase.from('leads').select('id')
-            .eq('institution_id', institutionId)
-            .or(`phone.eq.${phone},phone.eq.55${noCode},phone.eq.+55${noCode}`)
-            .limit(1)
-            .maybeSingle()
+          // Compara os 8 últimos dígitos: telefones salvos com espaço/traço
+          // ("85 98562-3971") não eram reconhecidos e geravam lead duplicado.
+          const digits = phone.replace(/\D/g, '')
+          const last8 = digits.slice(-8)
+          const { data: cands } = await supabase.from('leads').select('id, phone')
+            .eq('institution_id', institutionId).is('deleted_at', null)
+            .like('phone', `%${digits.slice(-4)}`).limit(50)
+          const existing = (cands || []).find((l: any) => String(l.phone || '').replace(/\D/g, '').slice(-8) === last8)
           if (!existing) {
             const { data: created, error: createErr } = await supabase.from('leads').insert({
               institution_id:   institutionId,
