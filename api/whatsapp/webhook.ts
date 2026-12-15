@@ -2700,6 +2700,9 @@ async function processCustomFlow(
               grade_interest:   '',
               source:           'WhatsApp',
               status:           'new',
+              // Responsável opcional configurado na ação (assignee_id): o
+              // lead já nasce com dono, sem depender de alguém criar à mão.
+              assigned_to:      action.assignee_id || null,
             }).select('id').single()
             if (createErr) console.error('❌ [flow] create_lead insert error:', createErr.message)
             else if (created?.id) await linkBotLead(created.id, phone)
