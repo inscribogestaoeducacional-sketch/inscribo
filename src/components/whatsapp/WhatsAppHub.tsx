@@ -3240,11 +3240,13 @@ export default function WhatsAppHub({ institutionId: propInstitutionId, }: Whats
       // dispara ele quase junto com a confirmação imediata (item 1 do pedido).
       if (conv?.id && newVisit?.id) {
         const visitHour = parseInt(hours)
+        // Nunca antes das 07:00 (visita cedo: 3h antes, mas no mínimo 07:00).
+        const sevenAm = new Date(parseInt(year), parseInt(month) - 1, parseInt(day), 7, 0, 0, 0)
         const reminderDate = visitHour < 9
-          ? new Date(visitDate.getTime() - 3 * 60 * 60 * 1000)
+          ? new Date(Math.max(visitDate.getTime() - 3 * 60 * 60 * 1000, sevenAm.getTime()))
           : new Date(parseInt(year), parseInt(month) - 1, parseInt(day), 8, 0, 0, 0)
 
-        if (reminderDate.getTime() <= Date.now()) {
+        if (reminderDate.getTime() <= Date.now() || reminderDate.getTime() >= visitDate.getTime()) {
         } else {
           const { error: schedErr } = await supabase.from('whatsapp_scheduled_messages').insert({
             institution_id:     effectiveInstitutionId,
