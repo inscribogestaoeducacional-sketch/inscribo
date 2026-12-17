@@ -56,11 +56,12 @@ export async function sendVisitMessages(p: {
     if (!res.ok) note = 'A visita foi agendada, mas a confirmação por WhatsApp não saiu.'
   } catch { note = 'A visita foi agendada, mas a confirmação por WhatsApp não saiu.' }
 
-  // Lembrete: 08:00 do dia da visita (ou 3h antes se for antes das 9h); pula se já passou.
+  // Lembrete: 08:00 do dia da visita (ou 3h antes se for antes das 9h, nunca antes das 07:00); pula se já passou.
   let reminder = false
   if (conv?.id) {
-    const reminderDate = d.getHours() < 9 ? new Date(d.getTime() - 3 * 3600000) : new Date(d.getFullYear(), d.getMonth(), d.getDate(), 8, 0, 0, 0)
-    if (reminderDate.getTime() > Date.now()) {
+    const seven = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 7, 0, 0, 0)
+    const reminderDate = d.getHours() < 9 ? new Date(Math.max(d.getTime() - 3 * 3600000, seven.getTime())) : new Date(d.getFullYear(), d.getMonth(), d.getDate(), 8, 0, 0, 0)
+    if (reminderDate.getTime() > Date.now() && reminderDate.getTime() < d.getTime()) {
       const reminderTemplate = await resolveSlotTemplate(p.institutionId, 'lembrete_visita')
       const { error } = await supabase.from('whatsapp_scheduled_messages').insert({
         institution_id: p.institutionId, conversation_id: conv.id, remote_jid: conv.remote_jid, visit_id: p.visitId,
