@@ -13,6 +13,9 @@ import AdminSupport from './components/superadmin/AdminSupport'
 
 // ── Auth ──────────────────────────────────────────────────────────────────
 import LoginForm    from './components/auth/LoginForm'
+import EntradaApp   from './app/EntradaApp'
+import PortaApp     from './app/PortaApp'
+import { modoApp } from './app/biometria'
 import AppWelcome   from './pages/AppWelcome'
 import NewLookGate from './components/layout/NewLookGate'
 import InitialSetup from './components/auth/InitialSetup'
@@ -338,6 +341,16 @@ function AppContent() {
     )
   }
 
+  // App das lojas (ou prévia com ?app=1): entrada própria do celular
+  if (!user && modoApp()) {
+    return (
+      <Routes>
+        <Route path="/reset-password" element={<ResetPassword />} />
+        <Route path="*" element={<EntradaApp />} />
+      </Routes>
+    )
+  }
+
   if (!user) {
     return (
       <Routes>
@@ -535,7 +548,7 @@ export default function App() {
       <AuthProvider>
         <PermissionsProvider>
           <GlobalToast />
-          <AppContent />
+          <PortaApp><AppContent /></PortaApp>
         </PermissionsProvider>
       </AuthProvider>
     </Router>
