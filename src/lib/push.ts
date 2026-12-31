@@ -1,4 +1,6 @@
 import { supabase } from './supabase'
+import { ehApp } from './nativo'
+import { ativarNativo, desativarNativo, desvincularNativo, estadoNativo, sincronizarNativo } from './pushNativo'
 const IS_SUPPORT_TAB = false
 // Avisos push: liga quando as tabelas e a função de envio estiverem no banco.
 export const PUSH_ENABLED = true
@@ -10,8 +12,8 @@ export const VAPID_PUBLIC_KEY = 'BBnoq7TckDzq3OQOIyYW-DLoyNAQQwmfUpHsXrRkR_T0rHl
 
 export const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
 export const isStandalone = () =>
-  window.matchMedia?.('(display-mode: standalone)').matches || (navigator as unknown as { standalone?: boolean }).standalone === true
-export const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && typeof Notification !== 'undefined'
+  ehApp() || window.matchMedia?.('(display-mode: standalone)').matches || (navigator as unknown as { standalone?: boolean }).standalone === true
+export const pushSupported = () => ehApp() || 'serviceWorker' in navigator && 'PushManager' in window && typeof Notification !== 'undefined'
 
 export type PushState = 'ativo' | 'desligado' | 'bloqueado' | 'sem_suporte' | 'iphone_instalar'
 
@@ -50,6 +52,7 @@ async function registration() {
 
 export async function pushState(): Promise<PushState> {
   if (!PUSH_ENABLED) return 'sem_suporte'
+  if (ehApp()) return estadoNativo()
   if (isIOS() && !isStandalone()) return 'iphone_instalar'
   if (!pushSupported()) return 'sem_suporte'
   if (Notification.permission === 'denied') return 'bloqueado'
@@ -74,6 +77,7 @@ function deviceName() {
 /** Pede permissão e registra este aparelho para receber avisos. */
 export async function enablePush(): Promise<{ ok: boolean; error?: string }> {
   if (IS_SUPPORT_TAB) return { ok: false, error: 'Na entrada do suporte os avisos ficam desligados.' }
+  if (ehApp()) return ativarNativo()
   if (isIOS() && !isStandalone()) return { ok: false, error: 'No iPhone, primeiro adicione o Áion à Tela de Início (veja o passo a passo abaixo).' }
   if (!pushSupported()) return { ok: false, error: 'Este navegador não recebe avisos. Use o Chrome, Edge, Firefox ou Safari atualizado.' }
   const perm = await Notification.requestPermission()
@@ -97,6 +101,7 @@ export async function enablePush(): Promise<{ ok: boolean; error?: string }> {
 
 export async function disablePush() {
   if (IS_SUPPORT_TAB) return
+  if (ehApp()) return desativarNativo()
   const reg = await registration()
   const sub = await reg?.pushManager.getSubscription()
   if (!sub) return
@@ -108,6 +113,7 @@ export async function disablePush() {
 export async function syncPushOwner() {
   // Aba do suporte: o aparelho continua avisando quem está logado nas outras abas.
   if (IS_SUPPORT_TAB) return
+  if (ehApp()) return sincronizarNativo()
   try {
     if (!pushSupported() || Notification.permission !== 'granted') return
     const reg = await navigator.serviceWorker.getRegistration('/')
@@ -121,6 +127,7 @@ export async function syncPushOwner() {
 /** Ao sair da conta: este aparelho para de receber os avisos dessa pessoa (a inscrição do navegador fica, e volta a valer no próximo login). */
 export async function unlinkPushOnLogout() {
   if (IS_SUPPORT_TAB) return
+  if (ehApp()) return desvincularNativo()
   try {
     if (!('serviceWorker' in navigator)) return
     const reg = await navigator.serviceWorker.getRegistration('/')

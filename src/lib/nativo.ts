@@ -12,5 +12,6 @@ export async function iniciarApp() {
   try { await StatusBar.setStyle({ style: Style.Dark }); await StatusBar.setBackgroundColor({ color: '#00695F' }) } catch { /* iPhone não troca a cor */ }
   // Botão voltar do Android: volta uma tela; na primeira tela, fecha o app.
   App.addListener('backButton', ({ canGoBack }) => { if (canGoBack) history.back(); else App.exitApp() })
+  import('./pushNativo').then(m => m.iniciarAvisosApp())
   setTimeout(() => SplashScreen.hide(), 300)
 }
