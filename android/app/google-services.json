@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "175629107999",
+    "project_id": "aion-apps-ef3cc",
+    "storage_bucket": "aion-apps-ef3cc.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:175629107999:android:b99068a72d226c20b3662a",
+        "android_client_info": {
+          "package_name": "br.com.aion.edu"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD59eK_zWOeItJtns61dPpfreYJI9CpMzU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:175629107999:android:6ca7c748b968d6b4b3662a",
+        "android_client_info": {
+          "package_name": "br.com.aion.educa"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD59eK_zWOeItJtns61dPpfreYJI9CpMzU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
