@@ -65,13 +65,21 @@ async function resumo() {
   inicioMes.setDate(1); inicioMes.setHours(0, 0, 0, 0)
   const iniMesISO = new Date(inicioMes.getTime() + 3 * 3600 * 1000).toISOString() // meia-noite de Fortaleza (UTC-3)
 
-  const [ativas, leadsMes, atrasados, waFora, contratos] = await Promise.all([
+  // mês corrente em Fortaleza, como datas (vencimento das cobranças)
+  const hoje = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Fortaleza' }))
+  const ym = `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, '0')}`
+  const fimMes = `${ym}-${String(new Date(hoje.getFullYear(), hoje.getMonth() + 1, 0).getDate()).padStart(2, '0')}`
+
+  const [ativas, leadsMes, atrasados, waFora, contratos, aReceber] = await Promise.all([
     sb.from('institutions').select('id', { count: 'exact', head: true }).eq('plan_status', 'active'),
     sb.from('crm_leads').select('id', { count: 'exact', head: true }).gte('created_at', iniMesISO),
     sb.from('payments').select('amount,due_date,institutions(name)').eq('status', 'overdue').order('due_date'),
     sb.from('whatsapp_phone_health').select('down_since,institutions(name)').neq('status', 'CONNECTED'),
     sb.from('contracts').select('status,institutions(name)').neq('status', 'signed').neq('status', 'cancelled'),
+    // mensalidades do mês ainda não pagas (pendentes e em atraso)
+    sb.from('payments').select('amount').eq('payment_type', 'monthly').in('status', ['pending', 'overdue']).gte('due_date', `${ym}-01`).lte('due_date', fimMes),
   ])
+  const totalReceber = (aReceber.data || []).reduce((t: number, p: any) => t + Number(p.amount || 0), 0)
 
   const alertas: { texto: string; nivel: string }[] = []
   for (const w of waFora.data || []) {
@@ -138,6 +146,7 @@ async function resumo() {
     numeros: [
       { rotulo: 'Escolas ativas', valor: String(ativas.count ?? 0) },
       { rotulo: 'Leads novos no mês', valor: String(leadsMes.count ?? 0) },
+      { rotulo: 'Mensalidades a receber no mês', valor: brl(totalReceber) },
     ],
     alertas,
     suporte,
