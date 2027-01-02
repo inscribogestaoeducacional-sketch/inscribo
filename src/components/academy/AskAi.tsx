@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { Send, Sparkles, Loader2, LifeBuoy, ExternalLink, CheckCircle2 } from 'lucide-react'
+import { Send, Sparkles, Loader2, LifeBuoy, ExternalLink, CheckCircle2, Paperclip, X, FileText } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../contexts/AuthContext'
 import { LESSONS } from '../../lib/academy/academyContent'
@@ -9,7 +9,25 @@ import { BRAND } from '../../lib/brand'
 
 // "Tire suas dúvidas": conversa com a assistente (aulas da Academia). Se ela não souber,
 // a pessoa chama a equipe da Áion e a resposta chega aqui (e no celular, por aviso).
-interface Msg { id: string; author_type: 'user' | 'ai' | 'staff'; body: string; created_at: string }
+interface Att { path?: string; url?: string; nome: string; tipo?: string }
+interface Msg { id: string; author_type: 'user' | 'ai' | 'staff'; body: string; created_at: string; author_name?: string | null; attachments?: Att[] }
+const MAX_FILE = 10 * 1024 * 1024
+const MAX_FILES = 5
+
+// Anexo da conversa: foto aparece como imagem, outros arquivos como link. Os arquivos ficam numa pasta
+// privada; o link assinado é pedido na hora de mostrar.
+function AttachmentView({ a }: { a: Att }) {
+  const [href, setHref] = useState<string | null>(a.url ?? null)
+  useEffect(() => {
+    let vivo = true
+    if (a.path) supabase.storage.from('support-attachments').createSignedUrl(a.path, 3600).then(({ data }) => { if (vivo) setHref(data?.signedUrl ?? null) })
+    return () => { vivo = false }
+  }, [a.path])
+  const isImg = (a.tipo || '').startsWith('image/')
+  if (!href) return <span style={{ fontSize: 12.5, color: BRAND.muted }}>{a.nome}</span>
+  if (isImg) return <a href={href} target="_blank" rel="noreferrer"><img src={href} alt={a.nome} style={{ maxWidth: '100%', maxHeight: 220, borderRadius: 12, display: 'block', border: `1px solid ${BRAND.line}` }} /></a>
+  return <a href={href} target="_blank" rel="noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13.5, fontWeight: 700, color: BRAND.primaryDark, textDecoration: 'underline', wordBreak: 'break-all' }}><FileText size={15} /> {a.nome}</a>
+}
 interface Thread { id: string; status: 'ai' | 'escalated' | 'resolved'; user_unread: number }
 
 const SUGGESTIONS = ['Como cadastro um lead novo?', 'Como agendo uma visita?', 'Como instalo a Áion no celular?', 'Como respondo uma conversa do WhatsApp?']
@@ -41,6 +59,8 @@ export default function AskAi({ onNavigate, compact }: { onNavigate?: () => void
   const [loading, setLoading] = useState(true)
   const [err, setErr] = useState('')
   const listRef = useRef<HTMLDivElement>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const [files, setFiles] = useState<File[]>([])
 
   const load = useCallback(async (id?: string) => {
     if (!user?.id) return
@@ -54,7 +74,7 @@ export default function AskAi({ onNavigate, compact }: { onNavigate?: () => void
     }
     setThread(t)
     if (t) {
-      const { data: m } = await supabase.from('support_messages').select('id,author_type,body,created_at').eq('thread_id', t.id).order('created_at', { ascending: true })
+      const { data: m } = await supabase.from('support_messages').select('id,author_type,body,created_at,author_name,attachments').eq('thread_id', t.id).order('created_at', { ascending: true })
       setMsgs((m ?? []) as Msg[])
       if (t.user_unread > 0) supabase.rpc('support_mark_read', { p_thread: t.id }).then(() => {}, () => {})
     } else setMsgs([])
@@ -91,6 +111,40 @@ export default function AskAi({ onNavigate, compact }: { onNavigate?: () => void
     setBusy(false)
   }
 
+  const pick = (list: FileList | null) => {
+    if (!list) return
+    const novos = [...files]
+    for (const f of Array.from(list)) {
+      if (f.size > MAX_FILE) { setErr(`"${f.name}" passa de 10 MB.`); continue }
+      if (novos.length >= MAX_FILES) { setErr('No máximo 5 arquivos por mensagem.'); break }
+      novos.push(f)
+    }
+    setFiles(novos)
+    if (fileRef.current) fileRef.current.value = ''
+  }
+
+  const sendFiles = async () => {
+    if (!thread || !user?.id || busy || (!text.trim() && files.length === 0)) return
+    setBusy(true); setErr('')
+    try {
+      const anexos: Att[] = []
+      for (const f of files) {
+        const limpo = f.name.replace(/[^\w.\- ()]/g, '_').slice(0, 80)
+        const path = `${user.id}/${thread.id}/${crypto.randomUUID()}-${limpo}`
+        const { error } = await supabase.storage.from('support-attachments').upload(path, f, { contentType: f.type || 'application/octet-stream' })
+        if (error) throw error
+        anexos.push({ path, nome: f.name, tipo: f.type })
+      }
+      const { error } = await supabase.rpc('support_send_files', { p_thread: thread.id, p_body: text.trim(), p_attachments: anexos })
+      if (error) throw error
+      setText(''); setFiles([])
+      await load(thread.id)
+    } catch {
+      setErr('Não consegui enviar o arquivo agora. Tente de novo.')
+    }
+    setBusy(false)
+  }
+
   const callTeam = async () => {
     if (!thread) return
     setBusy(true)
@@ -115,9 +169,9 @@ export default function AskAi({ onNavigate, compact }: { onNavigate?: () => void
     return (
       <div key={m.id} style={{ display: 'flex', flexShrink: 0, justifyContent: mine ? 'flex-end' : 'flex-start' }}>
         <div style={{ maxWidth: '88%', display: 'flex', flexDirection: 'column', gap: 6, alignItems: mine ? 'flex-end' : 'flex-start' }}>
-          {m.author_type === 'staff' && <span style={{ fontSize: 11.5, fontWeight: 800, color: BRAND.primaryDark }}>Equipe Áion</span>}
+          {m.author_type === 'staff' && <span style={{ fontSize: 11.5, fontWeight: 800, color: BRAND.primaryDark }}>{m.author_name ? `${m.author_name} · Equipe Áion` : 'Equipe Áion'}</span>}
           <div style={{ padding: '10px 13px', borderRadius: 16, borderBottomRightRadius: mine ? 4 : 16, borderBottomLeftRadius: mine ? 16 : 4, fontSize: 14.5, lineHeight: 1.45, whiteSpace: 'pre-wrap', wordBreak: 'break-word',
-            background: mine ? BRAND.primary : m.author_type === 'staff' ? BRAND.soft : '#fff', color: mine ? '#fff' : BRAND.ink, border: mine ? 'none' : `1px solid ${m.author_type === 'staff' ? BRAND.softLine : BRAND.line}` }}>{p.text}</div>
+            background: mine ? BRAND.primary : m.author_type === 'staff' ? BRAND.soft : '#fff', color: mine ? '#fff' : BRAND.ink, border: mine ? 'none' : `1px solid ${m.author_type === 'staff' ? BRAND.softLine : BRAND.line}` }}>{p.text !== '📎 Anexo' && p.text}{(m.attachments ?? []).length > 0 && <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: p.text !== '📎 Anexo' ? 8 : 0 }}>{(m.attachments ?? []).map((a, i) => <AttachmentView key={i} a={a} />)}</div>}</div>
           {p.telas.map(t => (
             <button key={t} type="button" onClick={() => goto(t)} style={chip}><ExternalLink size={14} /> Abrir {ROUTE_LABEL[t]}</button>
           ))}
@@ -154,10 +208,28 @@ export default function AskAi({ onNavigate, compact }: { onNavigate?: () => void
           </>
         )}
       </div>
-      <div style={{ flexShrink: 0, display: 'flex', gap: 8, padding: '10px 12px calc(10px + env(safe-area-inset-bottom))', background: '#fff', borderTop: `1px solid ${BRAND.line}` }}>
-        <input value={text} onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() } }} maxLength={2000}
-          placeholder="Escreva sua dúvida" style={{ flex: 1, minWidth: 0, height: 46, borderRadius: 14, border: `1.5px solid ${BRAND.line}`, padding: '0 14px', fontSize: 16, color: BRAND.ink, outline: 'none', fontFamily: 'inherit' }} />
-        <button type="button" aria-label="Enviar" onClick={() => send()} disabled={!text.trim() || busy} style={{ width: 46, height: 46, borderRadius: 14, border: 'none', background: 'var(--aion-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', opacity: !text.trim() || busy ? .45 : 1, flexShrink: 0 }}><Send size={18} /></button>
+      <div style={{ flexShrink: 0, background: '#fff', borderTop: `1px solid ${BRAND.line}`, padding: '10px 12px calc(10px + env(safe-area-inset-bottom))' }}>
+        {files.length > 0 && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+            {files.map((f, i) => (
+              <span key={i} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, maxWidth: '100%', padding: '5px 8px 5px 10px', borderRadius: 10, background: BRAND.soft, border: `1px solid ${BRAND.softLine}`, fontSize: 12.5, fontWeight: 700, color: BRAND.primaryDark }}>
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 200 }}>{f.name}</span>
+                <button type="button" aria-label={`Remover ${f.name}`} onClick={() => setFiles(p => p.filter((_, k) => k !== i))} style={{ border: 'none', background: 'transparent', padding: 0, display: 'flex', cursor: 'pointer', color: BRAND.primaryDark }}><X size={14} /></button>
+              </span>
+            ))}
+          </div>
+        )}
+        <div style={{ display: 'flex', gap: 8 }}>
+          {escalated && (
+            <>
+              <input ref={fileRef} type="file" multiple accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.zip" onChange={e => pick(e.target.files)} style={{ display: 'none' }} />
+              <button type="button" aria-label="Anexar arquivo ou foto" onClick={() => fileRef.current?.click()} disabled={busy} style={{ width: 46, height: 46, borderRadius: 14, border: `1.5px solid ${BRAND.line}`, background: '#fff', color: BRAND.primaryDark, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flexShrink: 0 }}><Paperclip size={19} /></button>
+            </>
+          )}
+          <input value={text} onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (files.length) sendFiles(); else send() } }} maxLength={2000}
+            placeholder={escalated ? 'Escreva para a equipe' : 'Escreva sua dúvida'} style={{ flex: 1, minWidth: 0, height: 46, borderRadius: 14, border: `1.5px solid ${BRAND.line}`, padding: '0 14px', fontSize: 16, color: BRAND.ink, outline: 'none', fontFamily: 'inherit' }} />
+          <button type="button" aria-label="Enviar" onClick={() => (files.length ? sendFiles() : send())} disabled={(!text.trim() && files.length === 0) || busy} style={{ width: 46, height: 46, borderRadius: 14, border: 'none', background: 'var(--aion-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', opacity: (!text.trim() && files.length === 0) || busy ? .45 : 1, flexShrink: 0 }}><Send size={18} /></button>
+        </div>
       </div>
     </div>
   )
