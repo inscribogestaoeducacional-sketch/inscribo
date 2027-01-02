@@ -105,9 +105,17 @@ async function resumo() {
   // suporte: conversas com a equipe (escaladas ou resolvidas) dos últimos 30 dias
   const desde = new Date(Date.now() - 30 * 86400000).toISOString()
   const { data: threads } = await sb.from('support_threads')
-    .select('id,institution_id,user_id,status,staff_unread,last_message_at,institutions(name),users(full_name,role)')
+    .select('id,institution_id,user_id,status,staff_unread,last_message_at,users(full_name,role)')
     .in('status', ['escalated', 'resolved']).gte('last_message_at', desde)
     .order('last_message_at', { ascending: false }).limit(50)
+
+  // support_threads.institution_id não tem chave estrangeira: busca os nomes à parte
+  const ids = [...new Set((threads || []).map((t: any) => t.institution_id).filter(Boolean))]
+  const nomes = new Map<string, string>()
+  if (ids.length) {
+    const { data: ins } = await sb.from('institutions').select('id,name').in('id', ids)
+    for (const i of ins || []) nomes.set(i.id, i.name)
+  }
 
   const suporte: unknown[] = []
   for (const t of threads || []) {
@@ -133,7 +141,7 @@ async function resumo() {
     }
     suporte.push({
       id: (t as any).id,
-      cliente: (t as any).institutions?.name || 'Sem escola',
+      cliente: nomes.get((t as any).institution_id) || 'Sem escola',
       contato: nomeCliente,
       cargo: (t as any).users?.role || '',
       status: (t as any).status === 'resolved' ? 'resolvida' : 'aberta',
