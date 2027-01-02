@@ -65,8 +65,16 @@ serve(async (req) => {
       })
     }
 
-    // externalReference = "institution_id:payment_id" ou apenas "institution_id"
+    // externalReference = "edu:institution_id:payment_id" (novo, conta Asaas única
+    // dos sistemas Áion) ou o formato antigo "institution_id:payment_id" /
+    // apenas "institution_id". Referência de OUTRO sistema (ex.: "ponto:...") não
+    // é desta base: ignora.
     const parts = payment.externalReference.split(':')
+    if (parts.length > 1 && /^[a-z]{2,12}$/.test(parts[0]) && parts[0] !== 'edu') {
+      console.log('[asaas-webhook] referência de outro sistema, ignorando:', parts[0])
+      return new Response(JSON.stringify({ ok: true }), { headers: { ...CORS, 'Content-Type': 'application/json' } })
+    }
+    if (parts[0] === 'edu') parts.shift()
     const institutionId = parts[0]
     const paymentId = parts[1] || null
 

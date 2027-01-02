@@ -127,8 +127,8 @@ serve(async (req) => {
             billingType: 'UNDEFINED',
             value: Number(payment.amount),
             dueDate: payment.due_date,
-            description: payment.description || `Mensalidade - ${inst.name}`,
-            externalReference: payment.institution_id,
+            description: ((d) => /[ÁA]ion Edu/i.test(d) ? d : `Áion Edu — ${d}`)(payment.description || `Mensalidade - ${inst.name}`),
+            externalReference: `edu:${payment.institution_id}:${payment.id}`,
           })
         })
 

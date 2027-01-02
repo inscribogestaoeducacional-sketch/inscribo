@@ -229,7 +229,7 @@ serve(async (req) => {
           if (customerId) {
             const dueDate = new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0]
             const implValue = Number(institution?.implementation_value || inst?.implementation_value || 0)
-            const desc = `Taxa de implantação — ${institution?.name || inst?.name}`
+            const desc = `Áion Edu — Taxa de implantação — ${institution?.name || inst?.name}`
 
             // 7d. Inserir payment no banco primeiro (para externalReference)
             const { data: newPaymentRows } = await dbFetch('payments', 'POST', {
@@ -252,7 +252,7 @@ serve(async (req) => {
                 value:             implValue,
                 dueDate,
                 description:       desc,
-                externalReference: paymentId ? `${contract.institution_id}:${paymentId}` : contract.institution_id,
+                externalReference: paymentId ? `edu:${contract.institution_id}:${paymentId}` : `edu:${contract.institution_id}`,
               }),
             })
             const chargeData = await chargeRes.json()
