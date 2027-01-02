@@ -316,7 +316,7 @@ async function handleCampaignCharge(req: Request, body: any) {
 
   const due = new Date(Date.now() + CAMPAIGN_DUE_DAYS * 86400000)
   const dueDate = new Date(due.toLocaleString('en-US', { timeZone: 'America/Sao_Paulo' })).toISOString().slice(0, 10)
-  const desc = `Transmissão: ${campaign.name} (${campaign.priced_recipients ?? 0} mensagens) — ${inst.name}`.slice(0, 500)
+  const desc = `Áion Edu — Transmissão: ${campaign.name} (${campaign.priced_recipients ?? 0} mensagens) — ${inst.name}`.slice(0, 500)
 
   // Reserva: grava a cobrança e só então tenta amarrar à campanha, com
   // "payment_id ainda vazio (ou o mesmo de antes, sem link)" na condição.
