@@ -194,7 +194,9 @@ async function handleSuperAdminCharge(req: Request, body: any) {
   if (!inst) return jsonResponse(404, { error: 'Instituição não encontrada' })
 
   // Registro no banco primeiro (o ID vira externalReference)
-  const desc = (typeof description === 'string' && description.trim() ? description.trim() : `${payment_type === 'implementation' ? 'Implantação' : 'Mensalidade'} — ${inst.name || name}`).slice(0, 500)
+  const baseDesc = (typeof description === 'string' && description.trim() ? description.trim() : `${payment_type === 'implementation' ? 'Implantação' : 'Mensalidade'} — ${inst.name || name}`)
+  // Conta Asaas única dos sistemas Áion: a descrição leva o nome do sistema
+  const desc = (/[ÁA]ion Edu/i.test(baseDesc) ? baseDesc : `Áion Edu — ${baseDesc}`).slice(0, 500)
   const { data: paymentRecord, error: payErr } = await sb.from('payments').insert({
     institution_id,
     payment_type,
@@ -215,7 +217,7 @@ async function handleSuperAdminCharge(req: Request, body: any) {
       value:             amount,
       dueDate,
       description:       desc,
-      externalReference: paymentId ? `${institution_id}:${paymentId}` : institution_id,
+      externalReference: paymentId ? `edu:${institution_id}:${paymentId}` : `edu:${institution_id}`,
     }))
   } catch (e) {
     // Asaas recusou: a cobrança nunca existiu lá — desfaz o registro local
@@ -314,7 +316,7 @@ async function handleCampaignCharge(req: Request, body: any) {
 
   const due = new Date(Date.now() + CAMPAIGN_DUE_DAYS * 86400000)
   const dueDate = new Date(due.toLocaleString('en-US', { timeZone: 'America/Sao_Paulo' })).toISOString().slice(0, 10)
-  const desc = `Transmissão: ${campaign.name} (${campaign.priced_recipients ?? 0} mensagens) — ${inst.name}`.slice(0, 500)
+  const desc = `Áion Edu — Transmissão: ${campaign.name} (${campaign.priced_recipients ?? 0} mensagens) — ${inst.name}`.slice(0, 500)
 
   // Reserva: grava a cobrança e só então tenta amarrar à campanha, com
   // "payment_id ainda vazio (ou o mesmo de antes, sem link)" na condição.
@@ -352,7 +354,7 @@ async function handleCampaignCharge(req: Request, body: any) {
       value:             amount,
       dueDate,
       description:       desc,
-      externalReference: `${campaign.institution_id}:${paymentId}`,
+      externalReference: `edu:${campaign.institution_id}:${paymentId}`,
     })
     await sb.from('payments').update({
       asaas_payment_id: charge.id,
